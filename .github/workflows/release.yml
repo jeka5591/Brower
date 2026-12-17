@@ -21,13 +21,19 @@ jobs:
         os: [windows-latest, ubuntu-22.04, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          python-version: '3.12'
-      - run: python -m pip install -r requirements.txt pyinstaller pillow
-      - run: python tools/package.py
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npx electron test/smoke.cjs
+      - run: npm run package
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/Kivox-*.* --repo "$GITHUB_REPOSITORY"
+        run: |
+          shopt -s nullglob
+          gh release upload "$GITHUB_REF_NAME" out/*.zip out/*.tar.gz --repo "$GITHUB_REPOSITORY"

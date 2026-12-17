@@ -1,0 +1,11 @@
+{
+  "name": "kivox",
+  "productName": "Kivox",
+  "version": "0.2.0",
+  "description": "Kivox desktop browser",
+  "author": "jeka5591",
+  "private": true,
+  "main": "main.js",
+  "scripts": {"start": "electron .", "test": "node --test test/*.test.js", "package": "node tools/package.cjs"},
+  "devDependencies": {"electron": "45.8.1", "@electron/packager": "20.3.1"}
+}

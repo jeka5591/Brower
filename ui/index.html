@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Kivox</title><link rel="icon" href="../assets/icon.png"><link rel="stylesheet" href="style.css"></head>
+<body><header>
+<div class="tabrow"><img class="appicon" src="../assets/icon.png" alt="Kivox"><div id="tabs"></div><button id="new" title="Новая вкладка">＋</button></div>
+<div class="nav"><button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
+<form id="urlform"><span aria-hidden="true">⌕</span><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"></form>
+<button id="home" title="Стартовая страница">⌂</button><button id="settings" title="Настройки" aria-label="Настройки">⚙</button></div></header>
+<main><canvas aria-hidden="true"></canvas><div id="veil"></div>
+<div class="mast"><span class="brand">kivox<span>✳</span></span></div>
+<div class="center"><div id="clock"><time></time><button id="stretch" aria-label="Изменить пропорции часов" title="Потяните за угол или используйте стрелки">◢</button></div>
+<div id="date"></div><form id="search" class="glass"><select id="searchEngine" aria-label="Поисковая система"><option>Яндекс</option><option>Google</option></select><input id="query" placeholder="Что ищем сегодня?" aria-label="Поиск" required autocomplete="off"><button title="Найти">↗</button></form>
+<div class="shortcuts"><button data-site="https://ya.ru"><i class="ya">Я</i>Яндекс</button><button data-site="https://www.google.com"><i class="go">G</i>Google</button><button data-site="https://ru.wikipedia.org"><i class="wiki">W</i>Википедия</button></div></div>
+<footer><div><small>Коллекция обоев</small><strong id="caption"></strong></div><button id="custom" class="glass">☷ &nbsp; Кастомизация</button></footer>
+</main>
+<div id="failure" hidden><h2>Страница не открылась</h2><p></p><button id="retry">Повторить</button></div>
+<dialog><div class="dialoghead"><div><small>Настройки</small><h2>Кастомизация</h2></div><button id="dismiss" aria-label="Закрыть настройки">×</button></div>
+<form id="preferences"><label>Оформление<select name="theme"><option>Тёмное</option><option>Светлое</option></select></label>
+<label>Обои<select name="wall"><option>Тихий перевал</option><option>Медный каньон</option><option>Ночной фьорд</option></select></label>
+<label>Эффект стекла<select name="glass"><option>Жидкое</option><option>Матовое</option></select></label>
+<label>Поисковик<select name="engine"><option>Яндекс</option><option>Google</option></select></label>
+<label>Ширина часов<input name="x" type="range" min="0.7" max="1.45" step=".01"></label>
+<label>Высота часов<input name="y" type="range" min="0.65" max="1.65" step=".01"></label></form></dialog>
+<script src="landscape.js"></script><script src="shell.js"></script></body></html>
