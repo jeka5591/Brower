@@ -1,0 +1,82 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { Updater, newer, target } = require('../updates');
+
+test('only newer stable versions and the matching platform are eligible', () => {
+  assert.ok(newer('0.10.1', '0.9.9'));
+  for (const version of ['0.4.0', '0.3.8', '0.5.0-beta', '../1.0.0', 'v2.1.0', '1.2']) {
+    assert.ok(!newer(version, '0.4.0'));
+  }
+  assert.equal(target('win32', 'x64').asset, 'Kivox-Windows-x64.zip');
+  assert.equal(target('darwin', 'arm64').executable, 'Kivox.app/Contents/MacOS/Kivox');
+  assert.equal(target('linux', 'x64').asset, 'Kivox-Linux-x64.tar.gz');
+});
+
+function fixture(t) {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kivox-update-test-'));
+  t.after(() => fs.rmSync(profile, { recursive: true, force: true }));
+  const { asset: name, executable } = target();
+  const program = path.join(profile, executable);
+  fs.mkdirSync(path.dirname(program), { recursive: true });
+  fs.writeFileSync(program, 'test bundle', { mode: 0o755 });
+  const archive = path.join(profile, name);
+  const dir = executable.split('/')[0];
+  if (process.platform === 'darwin')
+    execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(profile, dir), archive]);
+  else
+    execFileSync('tar', [process.platform === 'win32' ? '-acf' : '-czf', archive, '-C', profile, dir]);
+  const file = fs.readFileSync(archive);
+  const asset = {
+    name,
+    state: 'uploaded',
+    size: file.length,
+    browser_download_url: 'https://github.com/jeka5591/Brower/releases/download/v0.4.0/' + name,
+    digest: 'sha256:' + createHash('sha256').update(file).digest('hex'),
+  };
+  const release = { tag_name: 'v0.4.0', assets: [asset] };
+  const requests = [];
+  const updater = new Updater(profile, '0.3.1', async (url) => {
+    requests.push(url);
+    if (url === 'https://api.github.com/repos/jeka5591/Brower/releases/latest')
+      return Response.json(release);
+    assert.equal(url, asset.browser_download_url);
+    return new Response(file);
+  });
+  return { profile, release, asset, updater, requests };
+}
+test('verified bundle is selected on the next launch without a second download', async (t) => {
+  const { profile, updater, requests } = fixture(t);
+  const result = await updater.check();
+  assert.equal(result.version, '0.4.0');
+  assert.equal(fs.readFileSync(result.exe, 'utf8'), 'test bundle');
+  assert.deepEqual(new Updater(profile, '0.3.1').ready(), result);
+  assert.deepEqual(await updater.check(), result);
+  assert.equal(requests.length, 2);
+  assert.equal(new Updater(profile, '0.4.0').ready(), null);
+  fs.unlinkSync(path.join(updater.root, result.version, '.ready'));
+  assert.equal(updater.ready(), null);
+});
+test('rejects damaged downloads and removes staging files', async (t) => {
+  const { asset, updater } = fixture(t);
+  asset.digest = 'sha256:' + '0'.repeat(64);
+  await assert.rejects(updater.check(), /Invalid checksum/);
+  assert.equal(updater.ready(), null);
+  assert.deepEqual(fs.readdirSync(updater.root), []);
+});
+test('no download for a preview, older release or redirected asset URL', async (t) => {
+  const { release, asset, updater, requests } = fixture(t);
+  release.prerelease = true;
+  assert.equal(await updater.check(), null);
+  release.prerelease = false;
+  release.tag_name = 'v0.3.0';
+  assert.equal(await updater.check(), null);
+  release.tag_name = 'v0.4.0';
+  asset.browser_download_url = 'https://example.org/' + asset.name;
+  await assert.rejects(updater.check(), /unavailable/);
+  assert.equal(requests.length, 3);
+});

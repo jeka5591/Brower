@@ -21,23 +21,59 @@ async function run() {
   await until(() => js("!!document.querySelector('.tab.active')"));
   await until(() => js("!!document.querySelector('time').getAttribute('datetime')"));
   const click = (selector) => js('document.querySelector(' + JSON.stringify(selector) + ').click()');
-  await click('#settings');
-  assert.ok(await js("document.querySelector('#panel').open"));
-  await click('#themes button:last-child');
-  await click('#walls [data-value=halo]');
-  await click('#glassTime');
-  await click('#surfaces button:last-child');
+  const children = () => BrowserWindow.getAllWindows()[0].contentView.children;
+  const panel = () => children().at(-1)?.webContents;
+  const panelJs = (code) => panel().executeJavaScript(code);
+  const press = (selector) =>
+    panelJs('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  async function open(id) {
+    await click('#' + id);
+    await until(() =>
+      panel()
+        ?.getURL()
+        .includes('panel.html?panel=' + id),
+    );
+    await until(() => panelJs("!!document.querySelector('#panel')?.open"));
+    if (id === 'settings') {
+      await until(() => panelJs("document.querySelector('#logos').children.length===4"));
+      assert.ok(await panelJs("document.querySelector('#customize').hidden"));
+    }
+  }
+  async function dismiss() {
+    const layer = panel();
+    await press('#dismiss');
+    await until(() => panel() !== layer);
+  }
+  await click('#submit');
+  assert.equal(
+    await js("document.querySelector('#searchAlert:not([hidden])')?.textContent.trim()"),
+    'Заполните это поле',
+  );
+  await js("document.querySelector('#query').dispatchEvent(new Event('input'))");
+  assert.ok(await js("document.querySelector('#searchAlert').hidden"));
+  await open('settings');
+  await press('#custom');
+  await press('#logos [data-value=prism]');
+  await press('#themes button:last-child');
+  await press('#walls [data-value=halo]');
+  await press('#glassTime');
+  await press('#surfaces button:last-child');
+  await until(() =>
+    js(
+      "document.body.classList.contains('matte') && document.querySelector('#brandIcon').src.endsWith('prism.png')",
+    ),
+  );
   assert.ok(
     await js(
       "document.body.matches('[data-theme=white].matte') && document.querySelector('main').dataset.wall==='halo' && !document.querySelector('time').classList.contains('icy')",
     ),
   );
-  assert.ok(await js("!document.querySelector('#full,#walls [data-value=white]')"));
-  await click('#glassTime');
+  assert.ok(await panelJs("!document.querySelector('#full,#walls [data-value=white]')"));
+  await press('#glassTime');
   const faces = new Set();
   for (const face of ['classic', 'fine', 'digital']) {
-    await click('#faces [data-value=' + face + ']');
-    assert.equal(await js("document.querySelector('time').dataset.face"), face);
+    await press('#faces [data-value=' + face + ']');
+    await until(() => js("document.querySelector('time').dataset.face===" + JSON.stringify(face)));
     faces.add(await js("document.querySelector('time').style.getPropertyValue('--digits')"));
   }
   assert.equal(faces.size, 3);
@@ -52,8 +88,18 @@ async function run() {
     return ctx.getImageData(0,0,100,30).data.some((v,i)=>i%4===0 && Math.abs(v-128)>20);
   })()`),
   );
-  await click('#reset');
-  await click('#dismiss');
+  const top = (selector) => js("document.querySelector('" + selector + "').getBoundingClientRect().top");
+  const searchTop = await top('#search'),
+    clockTop = await top('#clock');
+  await panelJs(
+    "const slider=document.querySelector('#ranges label:last-child input');slider.value=90;slider.dispatchEvent(new Event('input'))",
+  );
+  await until(async () => (await top('#clock')) > clockTop);
+  assert.equal(await top('#search'), searchTop);
+  await press('#reset');
+  await dismiss();
+  await open('settings');
+  await dismiss();
   await click('#engine');
   await click('#engines button:last-child');
   assert.ok(await js("JSON.parse(localStorage.getItem('kivox.appearance')).engine==='Google'"));
@@ -113,12 +159,19 @@ async function run() {
   await until(() => fs.existsSync(target));
   const site = guest();
   await site.executeJavaScript('window.scrollTo(0,500);window.testState=42');
-  await click('#downloads');
-  const children = () => BrowserWindow.getAllWindows()[0].contentView.children;
-  await until(() => children().length === 2);
+  await open('settings');
   assert.equal(children()[0].webContents, site);
-  const layer = children()[1].webContents;
-  const panelJs = (code) => layer.executeJavaScript(code);
+  await press('#custom');
+  assert.ok(
+    await site.executeJavaScript(
+      "document.visibilityState==='visible' && scrollY===500 && window.testState===42",
+    ),
+  );
+  await dismiss();
+  await open('settings');
+  await dismiss();
+  await open('downloads');
+  assert.equal(children()[0].webContents, site);
   await until(() => panelJs("document.querySelector('#transfers')?.textContent.includes('Готово')"));
   assert.ok(
     await site.executeJavaScript(
@@ -133,8 +186,72 @@ async function run() {
   await until(() => BrowserWindow.getAllWindows()[0].contentView.children.length === 1);
   assert.equal(children()[0].webContents, site);
   assert.equal(await site.executeJavaScript('scrollY'), 500);
+  await click('#star');
+  await until(() => js("document.querySelector('#star').getAttribute('aria-pressed')==='true'"));
+  await open('bookmarks');
+  await until(() =>
+    panelJs("document.querySelector('#items .entry strong')?.textContent==='Test site'"),
+  );
+  await dismiss();
+  await site.executeJavaScript("localStorage.setItem('test','regular');document.cookie='test=regular'");
+  async function openPrivate() {
+    await click('#private');
+    await until(() => js("!document.querySelector('#privateNotice').hidden"));
+    await js(
+      "document.querySelector('#url').value=" +
+        JSON.stringify(url + 'private') +
+        ";document.querySelector('#urlform').requestSubmit()",
+    );
+    await until(() => panel()?.getURL() === url + 'private' && !panel().isLoading());
+    const wc = panel();
+    assert.notEqual(wc.session, site.session);
+    assert.ok(!wc.session.isPersistent());
+    assert.ok(await wc.executeJavaScript("!localStorage.getItem('test')&&!document.cookie"));
+    return wc;
+  }
+  async function closePrivate() {
+    await click('#tabs .tab.active button:last-child');
+    await until(() => panel() === site);
+    assert.equal(await site.executeJavaScript('localStorage.getItem("test")'), 'regular');
+  }
+  const firstPrivate = await openPrivate();
+  await firstPrivate.executeJavaScript(
+    "localStorage.setItem('test','private');document.cookie='test=private'",
+  );
+  const firstSession = firstPrivate.session;
+  const privateTarget = path.join(app.getPath('userData'), 'private-download.txt');
+  firstSession.once('will-download', (_, item) => item.setSavePath(privateTarget));
+  await firstPrivate.executeJavaScript("document.querySelector('[download]').click()", true);
+  await until(() => fs.existsSync(privateTarget));
+  await open('downloads');
+  await until(() =>
+    panelJs("document.querySelector('#transfers').textContent.includes('private-download.txt')"),
+  );
+  await dismiss();
+  await closePrivate();
+  await open('downloads');
+  await until(() => panelJs("document.querySelector('#transfers p')?.textContent.includes('пока нет')"));
+  await dismiss();
+  const nextPrivate = await openPrivate();
+  assert.notEqual(nextPrivate.session, firstSession);
+  await closePrivate();
+  await open('history');
+  await until(() => panelJs("!!document.querySelector('#items .entry')"));
+  const history = await panelJs("document.querySelector('#items').textContent");
+  assert.ok(history.includes('/two') && !history.includes('/private'));
+  await press('#clear');
+  await press('#erase');
+  await until(() => panelJs("document.querySelector('#items').textContent==='История пуста'"));
+  await dismiss();
+  await open('bookmarks');
+  await until(() => panelJs("!!document.querySelector('#items .entry')"));
+  await press('#items .entry button:last-child');
+  await until(() => js("document.querySelector('#star').getAttribute('aria-pressed')==='false'"));
+  await dismiss();
   server.close();
-  console.log('PASS: themes, clock, shortcuts, tabs, isolated navigation, history and file download');
+  console.log(
+    'PASS: themes, clock, shortcuts, tabs, isolated navigation, settings, history, bookmarks, private sessions and downloads',
+  );
 }
 run()
   .then(() => app.exit(0))

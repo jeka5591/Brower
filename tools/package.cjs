@@ -10,7 +10,16 @@ async function build() {
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'kivox-package-'));
   const out = path.join(root, 'out');
   const platform = process.platform;
-  for (const file of ['package.json', 'main.js', 'navigation.js', 'preload.js', 'ui', 'assets']) {
+  for (const file of [
+    'package.json',
+    'main.js',
+    'navigation.js',
+    'library.js',
+    'updates.js',
+    'preload.js',
+    'ui',
+    'assets',
+  ]) {
     await fs.cp(path.join(root, file), path.join(staging, file), { recursive: true });
   }
   const icon = path.join(staging, 'assets', 'icon');
@@ -36,6 +45,12 @@ async function build() {
   });
   if (platform === 'win32') {
     await fs.copyFile(icon + '.ico', path.join(dir, 'resources', 'Kivox.ico'));
+    for (const name of ['orbit', 'ice', 'prism']) {
+      await fs.copyFile(
+        path.join(staging, 'assets', name + '.ico'),
+        path.join(dir, 'resources', name + '.ico'),
+      );
+    }
   }
   const label = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[platform];
   const dest = path.join(out, 'Kivox-' + label + '-' + process.arch);

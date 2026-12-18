@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Kivox</title><link rel="stylesheet" href="style.css"></head>
+<body class="panel-layer">
+<svg class="defs" aria-hidden="true"><defs><symbol id="icon-search" viewBox="0 0 24 24">
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</symbol>
+<symbol id="icon-chevron-down" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol>
+<symbol id="icon-trash-2" viewBox="0 0 24 24">
+  <path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+</symbol>
+<symbol id="icon-sliders-horizontal" viewBox="0 0 24 24">
+  <path d="M10 5H3" />
+  <path d="M12 19H3" />
+  <path d="M14 3v4" />
+  <path d="M16 17v4" />
+  <path d="M21 12h-9" />
+  <path d="M21 19h-5" />
+  <path d="M21 5h-7" />
+  <path d="M8 10v4" />
+  <path d="M8 12H3" />
+</symbol>
+<symbol id="icon-rotate-ccw" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</symbol>
+<symbol id="icon-globe" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</symbol><filter id="timeLens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+<feImage id="timeMap" preserveAspectRatio="none" width="100%" height="100%" result="map"/>
+<feDisplacementMap in="SourceGraphic" in2="map" scale="36" xChannelSelector="R" yChannelSelector="G"/>
+</filter><symbol id="icon-x" viewBox="0 0 24 24">
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</symbol>
+<symbol id="icon-folder-open" viewBox="0 0 24 24">
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+</symbol>
+<symbol id="icon-pause" viewBox="0 0 24 24">
+  <rect x="14" y="3" width="5" height="18" rx="1" />
+  <rect x="5" y="3" width="5" height="18" rx="1" />
+</symbol>
+<symbol id="icon-play" viewBox="0 0 24 24">
+  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+</symbol>
+<symbol id="icon-file" viewBox="0 0 24 24">
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+</symbol></defs></svg>
+
+<dialog id="panel" class="popup" aria-labelledby="heading">
+<div class="dialoghead"><h2 id="heading" tabindex="-1" autofocus></h2><button id="dismiss" data-icon="x" title="Закрыть"></button></div>
+<section id="transfers" hidden></section>
+<section id="settingsPage" hidden>
+<button id="desktopIcon" hidden>Обновить ярлык на рабочем столе</button>
+<div role="status" id="iconStatus"></div>
+
+<button id="custom" aria-expanded="false"><i data-icon="sliders-horizontal"></i>Кастомизация<i data-icon="chevron-down"></i></button>
+<div id="customize" hidden>
+<div class="row"><label>Тема</label><div class="segment" id="themes"><button data-value="black">Чёрная</button><button data-value="white">Белая</button></div></div>
+<div class="row"><label>Эффект</label><div class="segment" id="surfaces"><button data-value="liquid">Жидкое стекло</button><button data-value="matte">Обычный</button></div></div>
+<h3>Иконка браузера</h3><div id="logos"></div><h3>Обои</h3><div id="walls"></div>
+<div class="row"><h3>Часы</h3><button id="reset"><i data-icon="rotate-ccw"></i>Сбросить</button></div>
+<div id="faces" class="segment" aria-label="Дизайн часов"><button data-value="classic">Классика</button><button data-value="fine">Изящные</button><button data-value="digital">Цифровые</button></div>
+<div id="preview" class="wall"><div id="sample"></div></div>
+<div class="row"><label for="glassTime">Жидкое стекло на часах</label><input id="glassTime" type="checkbox" role="switch"></div>
+<div id="ranges"></div>
+
+</div>
+
+
+<div class="row version"><div><strong id="version"></strong><small id="updateStatus" role="status"></small></div>
+<button id="update" class="action">Проверить</button></div>
+</section>
+<section id="library" hidden>
+<label class="filter"><i data-icon="search"></i><input id="filter" type="search" placeholder="Поиск по названию или адресу" aria-label="Поиск"></label>
+<div id="items"></div>
+<button id="more" class="action" hidden>Показать ещё</button>
+<button id="clear" class="action" hidden>Очистить историю</button>
+<div class="row" id="confirm" hidden>Удалить всю историю?<button class="action" id="cancelClear">Отмена</button><button class="primary" id="erase">Удалить</button></div>
+</section>
+</dialog><script src="common.js"></script><script src="clock.js"></script><script src="settings.js"></script><script src="downloads.js"></script><script src="panel.js"></script></body></html>

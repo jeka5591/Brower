@@ -1,16 +1,3 @@
-function stored(key, fallback) {
-  try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-const prefs = stored('kivox.appearance', {});
-const engines = ['Яндекс', 'Google'];
-if (!engines.includes(prefs.engine)) prefs.engine = engines[0];
-function savePrefs() {
-  localStorage.setItem('kivox.appearance', JSON.stringify(prefs));
-}
 function showEngines(show) {
   $('#engines').hidden = !show;
   $('#engine').setAttribute('aria-expanded', show);
@@ -29,6 +16,7 @@ function updateEngine() {
     button.onclick = () => {
       prefs.engine = engine;
       savePrefs();
+      api.action('appearance', prefs);
       updateEngine();
       showEngines(false);
       $('#query').focus();
@@ -54,6 +42,13 @@ $('#urlform').onsubmit = (e) => {
 };
 $('#search').onsubmit = (e) => {
   e.preventDefault();
+  showEngines(false);
+  if (!$('#query').value.trim()) {
+    $('#searchAlert').hidden = false;
+    $('#query').setAttribute('aria-invalid', 'true');
+    $('#query').focus();
+    return;
+  }
   visit($('#query').value, true);
   $('#query').value = '';
   showEngines(false);
@@ -71,6 +66,18 @@ api.onTabs((tabs) => {
   const active = tabs.find((t) => t.active);
   if (!active) return;
   if (document.activeElement !== $('#url') || activeTab !== active.id) $('#url').value = active.url;
+  const star = $('#star');
+  star.disabled = !active.url || !!active.error;
+  star.setAttribute('aria-pressed', active.bookmarked);
+  star.title = active.bookmarked ? 'Удалить из закладок' : 'Добавить в закладки';
+  star.setAttribute('aria-label', star.title);
+  $('#privateNotice').hidden = !active.private;
+  $('#private').classList.toggle('selected', active.private);
+  if (activeTab !== active.id) {
+    $('#query').value = '';
+    resetAlert();
+    showEngines(false);
+  }
   $('#back').disabled = !active.back;
   $('#forward').disabled = !active.forward;
   $('#failure').hidden = !active.error;
@@ -98,25 +105,17 @@ api.onTabs((tabs) => {
     }
     row.classList.toggle('active', tab.active);
     const label = row.firstChild;
-    if (label.textContent !== tab.title) label.textContent = label.title = tab.title;
+    if (label.title !== tab.title || !label.hasChildNodes()) {
+      label.title = tab.title;
+      const title = document.createElement('span');
+      title.textContent = tab.title;
+      label.replaceChildren(title);
+      if (tab.private) label.prepend(icon('venetian-mask'));
+    }
     if (tab.active && activeTab !== tab.id) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   activeTab = active.id;
 });
-const panel = $('#panel');
-if (api.desktopIcon) {
-  $('#desktopIcon').hidden = false;
-  $('#desktopIcon').onclick = async () => {
-    $('#iconStatus').textContent = await api.desktopIcon();
-  };
-}
-$('#settings').onclick = () => {
-  api.action('overlay', true);
-  panel.showModal();
-  panel.scrollTop = 0;
-};
-$('#dismiss').onclick = () => panel.close();
-panel.onclose = () => api.action('overlay', false);
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('click', (event) => {
     if (event.target !== dialog) return;
@@ -137,8 +136,25 @@ api.onDownloads((list) => {
     $('#downloads').classList.add('unread');
   }
 });
-$('#downloads').onclick = () => {
-  $('#downloads').classList.remove('unread');
-  api.action('downloads');
-};
+
+function resetAlert() {
+  $('#searchAlert').hidden = true;
+  $('#query').removeAttribute('aria-invalid');
+}
+$('#query').oninput = resetAlert;
+$('#query').onblur = resetAlert;
+$('#star').onclick = () => api.action('bookmark');
+for (const id of ['minimize', 'expand', 'exit', 'private']) $('#' + id).onclick = () => api.action(id);
+for (const id of ['settings', 'downloads', 'history', 'bookmarks']) {
+  $('#' + id).onclick = () => {
+    if (id === 'downloads') $('#downloads').classList.remove('unread');
+    api.action('panel', id);
+  };
+}
+api.onWindow((expanded) => {
+  const button = $('#expand');
+  button.replaceChildren(icon(expanded ? 'copy' : 'square'));
+  button.title = expanded ? 'Восстановить' : 'Развернуть';
+  button.setAttribute('aria-label', button.title);
+});
 api.action('state');

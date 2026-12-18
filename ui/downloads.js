@@ -48,23 +48,6 @@ function transfer(info) {
   return row;
 }
 
-const panel = $('#panel');
-document.body.dataset.theme =
-  new URLSearchParams(location.search).get('theme') === 'light' ? 'white' : 'black';
-panel.showModal();
-$('#dismiss').onclick = () => panel.close();
-panel.onclose = () => api.action('dismissDownloads');
-panel.onclick = (event) => {
-  if (event.target !== panel) return;
-  const rect = panel.getBoundingClientRect();
-  if (
-    event.clientX < rect.left ||
-    event.clientX > rect.right ||
-    event.clientY < rect.top ||
-    event.clientY > rect.bottom
-  )
-    panel.close();
-};
 api.onDownloads((items) => {
   const list = $('#transfers');
   list.replaceChildren(...items.map(transfer));
