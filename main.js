@@ -9,15 +9,54 @@ const {
   shell,
 } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 const { destination, webURL } = require('./navigation');
 
 const BAR = 94;
+const APP_ID = 'dev.kivox.browser';
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
+let downloadLayer;
 let window,
   active,
   overlay = false;
 let serial = 0;
 const tabs = new Map();
 const current = () => tabs.get(active);
+
+function updateDesktopIcon() {
+  const shortcut = path.join(app.getPath('desktop'), 'Kivox.lnk');
+  const exists = fs.existsSync(shortcut);
+  if (exists) {
+    const old = shell.readShortcutLink(shortcut);
+    if (path.basename(old.target).toLowerCase() !== 'kivox.exe') {
+      return 'Ярлык Kivox занят другой программой.';
+    }
+  }
+  const icon = path.join(process.resourcesPath, 'Kivox.ico');
+  const ok = shell.writeShortcutLink(shortcut, exists ? 'update' : 'create', {
+    target: process.execPath,
+    cwd: path.dirname(process.execPath),
+    icon,
+    iconIndex: 0,
+    appUserModelId: APP_ID,
+  });
+  return ok ? 'Ярлык Kivox на рабочем столе обновлён.' : 'Не удалось сохранить ярлык.';
+}
+
+ipcMain.handle('desktopIcon', (event) => {
+  if (
+    !app.isPackaged ||
+    process.platform !== 'win32' ||
+    event.sender !== window?.webContents ||
+    event.senderFrame !== window.webContents.mainFrame
+  )
+    return;
+  try {
+    return updateDesktopIcon();
+  } catch {
+    return 'Не удалось обновить ярлык Kivox на рабочем столе.';
+  }
+});
 const downloads = new Map();
 let downloadId = 0,
   downloadTimer;
@@ -26,10 +65,49 @@ function sendDownloads() {
   clearTimeout(downloadTimer);
   downloadTimer = null;
   if (!window || window.isDestroyed()) return;
-  window.webContents.send(
-    'downloads',
-    [...downloads.values()].reverse().map(({ info }) => info),
-  );
+  const list = [...downloads.values()].reverse().map(({ info }) => info);
+  window.webContents.send('downloads', list);
+  downloadLayer?.webContents.send('downloads', list);
+}
+
+// Native site views paint above the shell DOM. Keep the site attached and
+// put a transparent, local-only view above it for the downloads popover.
+function showDownloads() {
+  if (downloadLayer) return;
+  const layer = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      sandbox: true,
+      contextIsolation: true,
+    },
+  });
+  downloadLayer = layer;
+  layer.setBackgroundColor('#00000000');
+  layer.webContents.on('will-navigate', (event) => event.preventDefault());
+  layer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.contentView.addChildView(layer);
+  fitPage();
+  layer.webContents
+    .loadFile(path.join(__dirname, 'ui/downloads.html'), {
+      query: { theme: nativeTheme.themeSource },
+    })
+    .then(() => {
+      if (downloadLayer !== layer) return;
+      sendDownloads();
+      layer.webContents.focus();
+    })
+    .catch(() => {
+      if (downloadLayer === layer) hideDownloads();
+    });
+}
+
+function hideDownloads() {
+  if (!downloadLayer) return;
+  const layer = downloadLayer;
+  downloadLayer = null;
+  window.contentView.removeChildView(layer);
+  layer.webContents.close();
+  (current()?.view?.webContents ?? window.webContents).focus();
 }
 
 function trackDownload(_event, item) {
@@ -95,20 +173,18 @@ function send() {
 }
 
 function fitPage() {
-  const view = window.contentView.children[0];
-  if (view) {
-    const [width, height] = window.getContentSize();
-    view.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
-  }
+  const [width, height] = window.getContentSize();
+  current()?.view?.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
+  downloadLayer?.setBounds({ x: 0, y: 0, width, height });
 }
 
 function layout() {
   if (!window) return;
   const view = !overlay && !current()?.error ? current()?.view : null;
-  const old = window.contentView.children[0];
+  const old = window.contentView.children.find((child) => child !== downloadLayer);
   if (old !== view) {
     if (old) window.contentView.removeChildView(old);
-    if (view) window.contentView.addChildView(view);
+    if (view) window.contentView.addChildView(view, 0);
     fitPage();
   }
   send();
@@ -201,6 +277,15 @@ function reload() {
 
 ipcMain.on('action', (event, name, data) => {
   if (
+    downloadLayer &&
+    event.sender === downloadLayer.webContents &&
+    event.senderFrame === event.sender.mainFrame
+  ) {
+    if (name === 'download') controlDownload(data);
+    if (name === 'dismissDownloads') hideDownloads();
+    return;
+  }
+  if (
     !window ||
     event.sender !== window.webContents ||
     event.senderFrame !== window.webContents.mainFrame
@@ -212,8 +297,8 @@ ipcMain.on('action', (event, name, data) => {
       send();
       sendDownloads();
       break;
-    case 'download':
-      controlDownload(data);
+    case 'downloads':
+      showDownloads();
       break;
     case 'theme':
       nativeTheme.themeSource = data === 'white' ? 'light' : 'dark';
@@ -274,12 +359,17 @@ function launch() {
     minWidth: 650,
     minHeight: 470,
     title: 'Kivox',
-    icon: path.join(__dirname, 'assets/icon.png'),
+    icon:
+      process.platform === 'win32' && app.isPackaged
+        ? path.join(process.resourcesPath, 'Kivox.ico')
+        : path.join(__dirname, 'assets/icon.png'),
     backgroundColor: '#000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       sandbox: true,
       contextIsolation: true,
+      additionalArguments:
+        app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
     },
   });
   window.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -291,6 +381,8 @@ function launch() {
   window.loadFile(path.join(__dirname, 'ui/index.html'));
   window.on('closed', () => {
     window = null;
+    downloadLayer?.webContents.close();
+    downloadLayer = null;
     for (const tab of tabs.values()) tab.view?.webContents.close();
     tabs.clear();
   });

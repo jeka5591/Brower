@@ -19,7 +19,7 @@ async function run() {
   const shell = BrowserWindow.getAllWindows()[0].webContents;
   const js = (code) => shell.executeJavaScript(code);
   await until(() => js("!!document.querySelector('.tab.active')"));
-  await until(() => js("!!document.querySelector('time svg')"));
+  await until(() => js("!!document.querySelector('time').getAttribute('datetime')"));
   const click = (selector) => js('document.querySelector(' + JSON.stringify(selector) + ').click()');
   await click('#settings');
   assert.ok(await js("document.querySelector('#panel').open"));
@@ -32,11 +32,25 @@ async function run() {
       "document.body.matches('[data-theme=white].matte') && document.querySelector('main').dataset.wall==='halo' && !document.querySelector('time').classList.contains('icy')",
     ),
   );
-  await click('#full');
+  assert.ok(await js("!document.querySelector('#full,#walls [data-value=white]')"));
+  await click('#glassTime');
+  const faces = new Set();
+  for (const face of ['classic', 'fine', 'digital']) {
+    await click('#faces [data-value=' + face + ']');
+    assert.equal(await js("document.querySelector('time').dataset.face"), face);
+    faces.add(await js("document.querySelector('time').style.getPropertyValue('--digits')"));
+  }
+  assert.equal(faces.size, 3);
   assert.ok(
-    await js(
-      "document.querySelector('.center').hidden && document.querySelector('time').offsetWidth > innerWidth * .95",
-    ),
+    await js(`(async()=>{
+    const map=new Image();
+    map.src=document.querySelector('#timeMap').getAttribute('href');
+    await map.decode();
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(map,0,0,100,30);
+    return ctx.getImageData(0,0,100,30).data.some((v,i)=>i%4===0 && Math.abs(v-128)>20);
+  })()`),
   );
   await click('#reset');
   await click('#dismiss');
@@ -68,7 +82,9 @@ async function run() {
       res.setHeader('Content-Disposition', 'attachment; filename=test.txt');
       res.end('Kivox test');
     } else
-      res.end('<title>Test site</title><a href="/two">Next</a><a href="/download" download>File</a>');
+      res.end(
+        '<title>Test site</title><body style="height:3000px"><a href="/two">Next</a><a href="/download" download>File</a>',
+      );
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/';
@@ -95,14 +111,28 @@ async function run() {
   await until(() => !guest().isLoading());
   await guest().executeJavaScript("document.querySelector('[download]').click()", true);
   await until(() => fs.existsSync(target));
+  const site = guest();
+  await site.executeJavaScript('window.scrollTo(0,500);window.testState=42');
   await click('#downloads');
-  await until(() => js("document.querySelector('#transfers').textContent.includes('Готово')"));
+  const children = () => BrowserWindow.getAllWindows()[0].contentView.children;
+  await until(() => children().length === 2);
+  assert.equal(children()[0].webContents, site);
+  const layer = children()[1].webContents;
+  const panelJs = (code) => layer.executeJavaScript(code);
+  await until(() => panelJs("document.querySelector('#transfers')?.textContent.includes('Готово')"));
+  assert.ok(
+    await site.executeJavaScript(
+      "document.visibilityState==='visible' && scrollY===500 && window.testState===42",
+    ),
+  );
   assert.equal(fs.readFileSync(target, 'utf8'), 'Kivox test');
-  await click('#transfers button:last-child');
-  await until(() => js("!document.querySelector('.transfer')"));
+  await panelJs("document.querySelector('#transfers button:last-child').click()");
+  await until(() => panelJs("!document.querySelector('.transfer')"));
   assert.ok(fs.existsSync(target));
-  await click('#dismiss');
+  await panelJs("document.querySelector('#dismiss').click()");
   await until(() => BrowserWindow.getAllWindows()[0].contentView.children.length === 1);
+  assert.equal(children()[0].webContents, site);
+  assert.equal(await site.executeJavaScript('scrollY'), 500);
   server.close();
   console.log('PASS: themes, clock, shortcuts, tabs, isolated navigation, history and file download');
 }

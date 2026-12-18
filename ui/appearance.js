@@ -5,24 +5,24 @@ const walls = {
   grid: 'Квадраты',
   fade: 'Градиент',
   black: 'Чёрный фон',
-  white: 'Белый фон',
 };
-const initialClock = { width: 30, height: 14, left: 50, top: 29, full: false };
+const initialClock = { width: 30, height: 14, left: 50, top: 29 };
 if (!(prefs.theme in themes)) prefs.theme = prefs.theme === 'Светлое' ? 'white' : 'black';
 if (!(prefs.wall in walls)) prefs.wall = 'coil';
 if (!['liquid', 'matte'].includes(prefs.glass))
   prefs.glass = prefs.glass === 'Матовое' ? 'matte' : 'liquid';
 prefs.clock = { ...initialClock, ...prefs.clock };
+delete prefs.clock.full;
+if (!['classic', 'fine', 'digital'].includes(prefs.face)) prefs.face = 'classic';
 prefs.icy ??= true;
+savePrefs();
 const clock = prefs.clock;
 const preview = $('#preview');
 const ranges = {};
 function drawClock() {
-  const full = clock.full;
-  const width = full ? 98 : clock.width,
-    height = full ? 96 : clock.height;
-  const left = full ? 1 : ((100 - width) * clock.left) / 100,
-    top = full ? 2 : ((100 - height) * clock.top) / 100;
+  const { width, height } = clock;
+  const left = ((100 - width) * clock.left) / 100;
+  const top = ((100 - height) * clock.top) / 100;
   for (const elem of [$('#clock'), $('#sample')]) {
     Object.assign(elem.style, {
       width: width + '%',
@@ -33,53 +33,9 @@ function drawClock() {
     elem.classList.toggle('icy', prefs.icy);
   }
   for (const key in ranges) ranges[key].value = clock[key];
-  $('.center').hidden = full;
   const above = top >= 43;
   $('.center').classList.toggle('above', above);
-  $('#date').hidden = full || above || top + height > 41;
-  $('#full').lastChild.textContent = full ? 'Вернуть поиск' : 'На весь экран';
-  $('#full').setAttribute('aria-pressed', full);
-}
-function tick() {
-  const now = new Date();
-  const digits = now.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
-  const time = $('#clock');
-  time.setAttribute('datetime', digits);
-  time.setAttribute('aria-label', digits);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const text = document.createElementNS(svg.namespaceURI, 'text');
-  svg.setAttribute('class', 'digits');
-  svg.setAttribute('preserveAspectRatio', 'none');
-  text.textContent = digits;
-  svg.append(text);
-  time.replaceChildren(svg);
-  const box = text.getBBox();
-  const measure = document.createElement('canvas').getContext('2d');
-  measure.font = '650 100px Manrope';
-  const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down } = measure.measureText(digits);
-  svg.setAttribute('viewBox', [box.x, -up - 1, box.width, up + down + 2].join(' '));
-  $('#clockMask').textContent = digits;
-  $('#clockMask').setAttribute('textLength', text.getComputedTextLength());
-  $('#clockMask').setAttribute('lengthAdjust', 'spacingAndGlyphs');
-  $('#clockMask').setAttribute(
-    'transform',
-    'scale(' +
-      1 / box.width +
-      ' ' +
-      1 / (up + down + 2) +
-      ') translate(' +
-      -box.x +
-      ' ' +
-      (up + 1) +
-      ')',
-  );
-  $('#sample').replaceChildren(svg.cloneNode(true));
-  $('#date').textContent = now.toLocaleDateString('ru', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-  setTimeout(tick, 60020 - (Date.now() % 60000));
+  $('#date').hidden = above || top + height > 41;
 }
 function appearance() {
   document.body.dataset.theme = prefs.theme;
@@ -90,6 +46,7 @@ function appearance() {
     ['#themes', 'theme'],
     ['#surfaces', 'glass'],
     ['#walls', 'wall'],
+    ['#faces', 'face'],
   ]) {
     for (const button of $(selector).children) {
       button.setAttribute('aria-pressed', button.dataset.value === prefs[key]);
@@ -97,6 +54,12 @@ function appearance() {
         prefs[key] = button.dataset.value;
         appearance();
         savePrefs();
+        if (key === 'face') renderTime();
+        if (
+          (key === 'theme' || key === 'wall') &&
+          !matchMedia('(prefers-reduced-motion: reduce)').matches
+        )
+          $('main').animate([{ opacity: 0.68 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
       };
     }
   }
@@ -129,7 +92,6 @@ for (const [key, name, min] of [
   input.min = min;
   input.max = 100;
   input.oninput = () => {
-    clock.full = false;
     clock[key] = Number(input.value);
     drawClock();
   };
@@ -140,16 +102,12 @@ for (const [key, name, min] of [
 }
 $('#glassTime').onchange = (e) => {
   prefs.icy = e.target.checked;
+  renderTime();
   drawClock();
   savePrefs();
 };
 $('#reset').onclick = () => {
   Object.assign(clock, initialClock);
-  drawClock();
-  savePrefs();
-};
-$('#full').onclick = () => {
-  clock.full = !clock.full;
   drawClock();
   savePrefs();
 };
@@ -160,7 +118,7 @@ function position(event) {
       100 * Math.max(0, Math.min(1, (pos - extent / 200) / Math.max(0.01, 1 - extent / 100))),
     );
   }
-  clock.full = false;
+
   clock.left = axis((event.clientX - rect.x) / rect.width, clock.width);
   clock.top = axis((event.clientY - rect.y) / rect.height, clock.height);
   drawClock();
@@ -179,7 +137,7 @@ new ResizeObserver(([entry]) => {
   preview.style.aspectRatio = width + '/' + height;
 }).observe($('main'));
 appearance();
-document.fonts.load('650 100px Manrope', '00:00').then(tick);
+document.fonts.load('740 260px Manrope', '00:00').then(tick);
 
 // Displace the backdrop along the inward normal of the search capsule.
 // Only the rounded rim bends light. Recompute the map when its size changes.

@@ -1,28 +1,3 @@
-const $ = (selector) => document.querySelector(selector);
-const api = window.kivox;
-function icon(name) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg'),
-    use = document.createElementNS(ns, 'use');
-  use.setAttribute('href', '#icon-' + name);
-  svg.setAttribute('aria-hidden', 'true');
-  svg.append(use);
-  return svg;
-}
-function iconButton(name, title, callback) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.icon = name;
-  button.title = title;
-  button.setAttribute('aria-label', title);
-  button.append(icon(name));
-  button.onclick = callback;
-  return button;
-}
-for (const button of document.querySelectorAll('[data-icon]')) {
-  button.append(icon(button.dataset.icon));
-  if (button.title) button.setAttribute('aria-label', button.title);
-}
 function stored(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -129,16 +104,17 @@ api.onTabs((tabs) => {
   activeTab = active.id;
 });
 const panel = $('#panel');
-function openPanel(downloads) {
-  $('#options').hidden = downloads;
-  $('#transfers').hidden = !downloads;
-  $('#heading').textContent = downloads ? 'Загрузки' : 'Настройки';
-  if (downloads) $('#downloads').classList.remove('unread');
+if (api.desktopIcon) {
+  $('#desktopIcon').hidden = false;
+  $('#desktopIcon').onclick = async () => {
+    $('#iconStatus').textContent = await api.desktopIcon();
+  };
+}
+$('#settings').onclick = () => {
   api.action('overlay', true);
   panel.showModal();
   panel.scrollTop = 0;
-}
-$('#settings').onclick = () => openPanel(false);
+};
 $('#dismiss').onclick = () => panel.close();
 panel.onclose = () => api.action('overlay', false);
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -155,76 +131,14 @@ for (const dialog of document.querySelectorAll('dialog')) {
   });
 }
 let lastDownload = 0;
-const states = {
-  completed: 'Готово',
-  interrupted: 'Прервано',
-  cancelled: 'Отменено',
-  progressing: 'Загрузка',
-};
-function bytes(count) {
-  const unit = count >= 1048576 ? 2 : count >= 1024 ? 1 : 0;
-  return (
-    (count / 1024 ** unit).toLocaleString('ru', { maximumFractionDigits: 1 }) +
-    ' ' +
-    ['Б', 'КБ', 'МБ'][unit]
-  );
-}
-function transfer(info) {
-  const row = document.createElement('div');
-  row.className = 'transfer';
-  const line = document.createElement('div');
-  line.className = 'row';
-  const summary = document.createElement('div');
-  summary.className = 'summary';
-  const name = document.createElement('strong');
-  name.title = name.textContent = info.name;
-  const status = document.createElement('small');
-  status.textContent = (info.paused ? 'На паузе' : states[info.state]) + ' · ' + bytes(info.received);
-  if (!info.done && info.total) status.textContent += ' из ' + bytes(info.total);
-  summary.append(name, status);
-  line.append(icon('file'), summary);
-  row.append(line);
-  function control(command, glyph, title) {
-    line.append(iconButton(glyph, title, () => api.action('download', { id: info.id, command })));
-  }
-  if (info.done) {
-    if (info.state === 'completed') control('reveal', 'folder-open', 'Показать в папке');
-    control('remove', 'x', 'Убрать из списка');
-  } else {
-    if (info.paused || info.state === 'interrupted') {
-      if (info.resumable) control('resume', 'play', 'Продолжить');
-    } else control('pause', 'pause', 'Приостановить');
-    control('cancel', 'x', 'Отменить');
-    const progress = document.createElement('progress');
-    if (info.total > 0) {
-      progress.max = info.total;
-      progress.value = info.received;
-    }
-    row.append(progress);
-  }
-  return row;
-}
-let latestDownloads = [];
-function renderDownloads() {
-  const list = $('#transfers');
-  if (!panel.open || list.hidden) return;
-  list.replaceChildren(...latestDownloads.map(transfer));
-  if (!latestDownloads.length) {
-    const empty = document.createElement('p');
-    empty.textContent = 'В этом сеансе загрузок пока нет';
-    list.append(empty);
-  }
-}
 api.onDownloads((list) => {
-  latestDownloads = list;
   if (list[0]?.id > lastDownload) {
     lastDownload = list[0].id;
-    if (!panel.open || $('#transfers').hidden) $('#downloads').classList.add('unread');
+    $('#downloads').classList.add('unread');
   }
-  renderDownloads();
 });
 $('#downloads').onclick = () => {
-  openPanel(true);
-  renderDownloads();
+  $('#downloads').classList.remove('unread');
+  api.action('downloads');
 };
 api.action('state');
