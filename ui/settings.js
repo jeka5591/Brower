@@ -1,10 +1,5 @@
 function settings() {
-  if (api.desktopIcon) {
-    $('#desktopIcon').hidden = false;
-    $('#desktopIcon').onclick = async () => {
-      $('#iconStatus').textContent = await api.desktopIcon();
-    };
-  }
+  api.onIconStatus((value) => ($('#iconStatus').textContent = value));
 
   const preview = $('#preview'),
     clock = prefs.clock,
@@ -35,7 +30,6 @@ function settings() {
   ]) {
     for (const [value, title] of Object.entries(choices)) {
       const choice = document.createElement('button');
-      choice.title = title;
       choice.setAttribute('aria-label', title);
       choice.dataset.value = value;
       if (id === 'walls') {
@@ -68,6 +62,7 @@ function settings() {
       }
       if (expand && toggle.id === 'passwords') showPasswords();
       panel.scrollTop = 0;
+      if (expand && toggle.id === 'updates') $('#updatesBody').scrollIntoView({ block: 'nearest' });
     };
   }
   for (const button of document.querySelectorAll('[data-tool]')) {
@@ -132,7 +127,7 @@ function settings() {
     if (preview.hasPointerCapture(e.pointerId)) position(e);
   };
   preview.onlostpointercapture = commit;
-  preview.title = 'Перетащите часы для изменения положения';
+  preview.dataset.tip = 'Перетащите часы для изменения положения';
 
   startClock($('#sample'));
   redraw();
@@ -220,41 +215,24 @@ async function showPasswords(command = 'list', id) {
       row.append(fill);
     }
     const remove = iconButton('trash-2', 'Удалить пароль', () => {
-      if (window.confirm('Удалить сохранённый пароль?')) showPasswords('remove', entry.id);
+      const confirm = document.createElement('div');
+      confirm.className = 'deletePrompt';
+      const cancel = document.createElement('button'),
+        erase = document.createElement('button');
+      cancel.textContent = 'Отмена';
+      erase.textContent = 'Удалить';
+      cancel.onclick = () => {
+        confirm.remove();
+        remove.hidden = false;
+        remove.focus();
+      };
+      erase.onclick = () => showPasswords('remove', entry.id);
+      confirm.append('Вы уверены?', cancel, erase);
+      remove.hidden = true;
+      row.append(confirm);
+      cancel.focus();
     });
     row.append(remove);
     accounts.append(row);
   }
-}
-function translator(page) {
-  const field = $('#translationText'),
-    start = $('#startTranslation'),
-    urlLabel = $('#sourceURL');
-  let url = '';
-  try {
-    const source = new URL(page);
-    if (!source.username && !source.password && ['http:', 'https:'].includes(source.protocol)) {
-      source.hash = '';
-      url = source.href;
-    }
-  } catch {}
-  function update() {
-    const text = field.value.trim();
-    urlLabel.hidden = !url || !!text;
-    urlLabel.textContent = url;
-    start.textContent = text || !url ? 'Перевести текст' : 'Перевести страницу';
-    start.disabled = !text && !url;
-    $('#translationHint').textContent =
-      (text || !url ? 'Текст' : 'Адрес страницы') +
-      ' будет отправлен в Google Переводчик после нажатия кнопки. Перевод откроется в новой вкладке.';
-  }
-  start.onclick = () =>
-    api.action('translate', { lang: $('#targetLang').value, text: field.value, page });
-  api.onTranslationChanged(() => {
-    $('#translationHint').textContent = 'Страница изменилась. Откройте переводчик заново.';
-    start.disabled = true;
-  });
-  field.oninput = update;
-  update();
-  field.focus();
 }

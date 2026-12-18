@@ -172,30 +172,31 @@
 <header>
 <div class="tabrow">
  <div class="brand"><img id="brandIcon" src="../assets/icon.png" alt="">Kivox</div>
- <div id="tabs"></div><button id="new" data-icon="plus" title="Новая вкладка"></button>
+ <div id="tabs"></div><button id="new" data-icon="plus" aria-label="Новая вкладка"></button>
+ <button id="updateNotice" hidden aria-live="polite"><i data-icon="download"></i><span></span></button>
  <div id="windowControls">
- <button data-icon="minus" id="minimize" title="Свернуть"></button>
- <button data-icon="copy" id="expand" title="Восстановить"></button>
- <button data-icon="x" id="exit" title="Закрыть окно"></button>
+ <button data-icon="minus" id="minimize" aria-label="Свернуть"></button>
+ <button data-icon="copy" id="expand" aria-label="Восстановить"></button>
+ <button data-icon="x" id="exit" aria-label="Закрыть окно"></button>
  </div></div>
 <nav>
-<button id="back" data-icon="arrow-left" title="Назад"></button><button id="forward" data-icon="arrow-right" title="Вперёд"></button>
-<button id="reload" data-icon="rotate-cw" title="Обновить"></button><button id="home" data-icon="house" title="Стартовая страница"></button>
-<form id="urlform"><button type="button" id="urlEngine" aria-haspopup="dialog" title="Выбрать поисковую систему"></button><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"><span id="offer" hidden><button type="button" id="showOffer" title="Сохранить пароль?"><i data-icon="key"></i><span>Сохранить пароль?</span></button><button type="button" id="dismissOffer" data-icon="x" title="Не сейчас"></button></span><button type="button" id="star" data-icon="star" title="Добавить в закладки" disabled></button></form>
- <button id="translate" data-icon="languages" title="Переводчик"></button>
- <button id="private" data-icon="venetian-mask" title="Новая вкладка инкогнито"></button>
- <button id="history" data-icon="history" title="История"></button>
- <button id="bookmarks" data-icon="book-marked" title="Закладки"></button>
-<button id="downloads" data-icon="download" title="Загрузки"></button><button id="settings" data-icon="settings" title="Настройки"></button>
+<button id="back" data-icon="arrow-left" aria-label="Назад"></button><button id="forward" data-icon="arrow-right" aria-label="Вперёд"></button>
+<button id="reload" data-icon="rotate-cw" aria-label="Обновить"></button><button id="home" data-icon="house" aria-label="Стартовая страница"></button>
+<form id="urlform"><button type="button" id="urlEngine" aria-haspopup="dialog" aria-label="Выбрать поисковую систему"></button><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"><span id="offer" hidden><button type="button" id="showOffer" aria-label="Сохранить пароль?"><i data-icon="key"></i><span>Сохранить пароль?</span></button><button type="button" id="dismissOffer" data-icon="x" aria-label="Не сейчас"></button></span><button type="button" id="star" data-icon="star" aria-label="Добавить в закладки" disabled></button></form>
+ <button id="translate" data-icon="languages" aria-label="Переводчик"></button>
+ <button id="private" data-icon="venetian-mask" aria-label="Новая вкладка инкогнито"></button>
+ <button id="history" data-icon="history" aria-label="История"></button>
+ <button id="bookmarks" data-icon="book-marked" aria-label="Закладки"></button>
+<button id="downloads" data-icon="download" aria-label="Загрузки"></button><button id="settings" data-icon="settings" aria-label="Настройки"></button>
 </nav></header>
 <main class="wall">
  <div id="privateNotice" hidden><i data-icon="venetian-mask"></i>Инкогнито · История не сохраняется</div>
 <section id="clockArea"><time id="clock"></time><div id="date"></div></section>
 <section class="center">
 <form id="search" class="glass" novalidate>
-<button type="button" id="engine" title="Выбрать поисковую систему" aria-expanded="false"></button>
+<button type="button" id="engine" aria-label="Выбрать поисковую систему" aria-expanded="false"></button>
 <input id="query" aria-label="Поиск" aria-describedby="searchAlert" placeholder="Что ищем сегодня?" autocomplete="off" required>
-<button id="submit" data-icon="arrow-right" title="Найти"></button>
+<button id="submit" data-icon="arrow-right" aria-label="Найти"></button>
 </form>
 <div id="searchAlert" role="alert" hidden><i data-icon="circle-alert"></i>Заполните это поле</div>
  <div id="engines" class="popup glass engineList" hidden></div>
@@ -205,13 +206,13 @@
 <div id="failure" hidden><i data-icon="circle-alert"></i><h2>Страница не открылась</h2><p></p><button class="primary" id="retry">Повторить</button></div>
 <dialog id="shortcut" class="popup">
 <form id="editor">
-<div class="dialoghead"><h2>Новый ярлык</h2><button type="button" id="quit" data-icon="x" title="Закрыть"></button></div>
+<div class="dialoghead"><h2>Новый ярлык</h2><button type="button" id="quit" data-icon="x" aria-label="Закрыть"></button></div>
 <label>Адрес сайта<input id="site" placeholder="example.com" maxlength="2048" required></label>
 <label>Название<input id="name" placeholder="По имени сайта" maxlength="30"></label>
-<div class="row"><span id="logoPreview"></span><button type="button" id="upload"><i data-icon="image-up"></i>Своё лого</button><button type="button" id="clearLogo" data-icon="x" title="Убрать логотип"></button></div>
+<div class="row"><span id="logoPreview"></span><button type="button" id="upload"><i data-icon="image-up"></i>Своё лого</button><button type="button" id="clearLogo" data-icon="x" aria-label="Убрать логотип"></button></div>
 <input hidden id="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon">
 <p role="alert" id="warning"></p>
-<div class="row"><button id="remove" type="button" data-icon="trash-2" title="Удалить ярлык"></button><button class="primary" id="save">Сохранить</button></div>
+<div class="row"><button id="remove" type="button" data-icon="trash-2" aria-label="Удалить ярлык"></button><button class="primary" id="save">Сохранить</button></div>
 </form></dialog>
 <script src="common.js"></script><script src="shell.js"></script><script src="clock.js"></script><script src="appearance.js"></script><script src="shortcuts.js"></script>
 </body></html>

@@ -13,7 +13,6 @@ function iconButton(name, title, callback) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.icon = name;
-  button.title = title;
   button.setAttribute('aria-label', title);
   button.append(icon(name));
   button.onclick = callback;
@@ -21,7 +20,6 @@ function iconButton(name, title, callback) {
 }
 for (const button of document.querySelectorAll('[data-icon]')) {
   button.append(icon(button.dataset.icon));
-  if (button.title) button.setAttribute('aria-label', button.title);
 }
 function stored(key, fallback) {
   try {
@@ -73,3 +71,55 @@ function engineMenu(list, select) {
     list.append(button);
   }
 }
+function siteLogo(png) {
+  if (!png) return icon('globe');
+  const img = new Image();
+  img.className = 'favicon';
+  img.alt = '';
+  img.src = png;
+  return img;
+}
+
+// A popover stays above modal dialogs. The page view starts below the
+// toolbar, so navigation hints stay within the browser chrome.
+const tooltip = document.createElement('div');
+tooltip.id = 'tooltip';
+tooltip.popover = 'manual';
+tooltip.setAttribute('role', 'tooltip');
+document.body.append(tooltip);
+let tipTimer, hovered;
+function clearTip() {
+  clearTimeout(tipTimer);
+  hovered = null;
+  tooltip.hidePopover();
+}
+document.addEventListener('pointerover', (event) => {
+  const button = event.target.closest('button,[data-tip]');
+  if (hovered === button) return;
+  clearTip();
+  if (!button || event.pointerType === 'touch') return;
+  hovered = button;
+  tipTimer = setTimeout(() => {
+    if (!button.isConnected || !button.matches(':hover')) return;
+    const label =
+      button.dataset.tip ||
+      button.getAttribute('aria-label') ||
+      button.textContent.trim().replace(/\s+/g, ' ');
+    if (!label) return;
+    tooltip.textContent = label.slice(0, 120);
+    tooltip.showPopover();
+    const rect = button.getBoundingClientRect();
+    const left = rect.left + (rect.width - tooltip.offsetWidth) / 2;
+    const top =
+      button.closest('nav') || rect.bottom + tooltip.offsetHeight + 12 > innerHeight
+        ? rect.top - tooltip.offsetHeight - 6
+        : rect.bottom + 6;
+    tooltip.style.left = Math.max(6, Math.min(innerWidth - tooltip.offsetWidth - 6, left)) + 'px';
+    tooltip.style.top = Math.max(4, top) + 'px';
+  }, 380);
+});
+document.addEventListener('pointerout', (e) => {
+  if (hovered && !hovered.contains(e.relatedTarget)) clearTip();
+});
+for (const event of ['pointerdown', 'keydown', 'scroll', 'blur'])
+  window.addEventListener(event, clearTip, true);

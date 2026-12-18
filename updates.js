@@ -99,7 +99,7 @@ class Updater {
       asset.size > 536870912
     )
       throw Error('Release asset unavailable');
-    progress?.(version);
+    progress?.(version, 0);
     await fsp.mkdir(this.root, { recursive: true });
     const work = await fsp.mkdtemp(path.join(this.root, '.stage-'));
     try {
@@ -108,13 +108,16 @@ class Updater {
       const download = await this.fetch(url, { signal: AbortSignal.timeout(900000) });
       if (!download.ok || !download.body) throw Error('Download failed');
       const hash = createHash('sha256');
-      let bytes = 0;
+      let bytes = 0,
+        percent = 0;
       await pipeline(
         download.body,
         async function* (source) {
           for await (const chunk of source) {
             bytes += chunk.length;
             if (bytes > asset.size) throw Error('Excess data');
+            const next = Math.floor((bytes * 100) / asset.size);
+            if (next !== percent) progress?.(version, (percent = next));
             hash.update(chunk);
             yield chunk;
           }

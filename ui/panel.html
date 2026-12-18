@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
     />
     <title>Kivox</title>
     <link rel="stylesheet" href="style.css" />
@@ -161,27 +161,32 @@
     <dialog id="panel" class="popup" aria-labelledby="heading">
       <div class="dialoghead">
         <h2 id="heading" tabindex="-1" autofocus></h2>
-        <button id="dismiss" data-icon="x" title="Закрыть"></button>
+        <button id="dismiss" data-icon="x" aria-label="Закрыть"></button>
       </div>
       <div id="topEngines" class="engineList" hidden></div>
       <section id="translator" hidden>
-        <label class="row">
-          Перевести на
-          <select id="targetLang">
+        <div class="langPair">
+          <select id="fromLang" aria-label="Исходный язык">
+            <option value="auto">Авто</option>
+          </select>
+          <button id="swapLang" aria-label="Поменять языки">
+            <svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4" /></svg>
+          </button>
+          <select id="targetLang" aria-label="Язык перевода">
             <option value="ru">Русский</option>
             <option value="en">Английский</option>
             <option value="de">Немецкий</option>
             <option value="fr">Французский</option>
             <option value="es">Испанский</option>
             <option value="it">Итальянский</option>
-            <option value="zh-CN">Китайский</option>
+            <option value="zh">Китайский</option>
             <option value="ja">Японский</option>
             <option value="tr">Турецкий</option>
             <option value="uk">Украинский</option>
             <option value="pt">Португальский</option>
             <option value="ko">Корейский</option>
           </select>
-        </label>
+        </div>
         <textarea
           maxlength="2000"
           rows="4"
@@ -189,9 +194,19 @@
           aria-label="Текст для перевода"
           placeholder="Введите текст для перевода"
         ></textarea>
+        <div class="translationResult" hidden>
+          <output id="translated" dir="auto"></output
+          ><button id="copyText" aria-label="Копировать перевод">
+            <svg viewBox="0 0 24 24">
+              <rect x="8" y="8" width="12" height="13" rx="3" />
+              <path d="M15 5v-1q0-2-2-2H5q-2 0-2 2v10q0 2 2 2" />
+            </svg>
+          </button>
+        </div>
         <p id="sourceURL" class="hint"></p>
         <p id="translationHint" class="hint"></p>
-        <button id="startTranslation" class="primary"></button>
+        <button id="restorePage" hidden>Показать оригинал</button>
+        <button disabled id="startTranslation" class="primary"></button>
       </section>
       <section id="transfers" hidden></section>
       <section id="settingsPage" hidden>
@@ -210,7 +225,6 @@
           </div>
           <h3>Иконка браузера</h3>
           <div id="logos"></div>
-          <button id="desktopIcon" hidden>Обновить ярлык на рабочем столе</button>
           <div role="status" id="iconStatus"></div>
           <h3>Обои</h3>
           <div id="walls"></div>
@@ -273,9 +287,9 @@
             <i data-icon="zoom"></i>
             Масштаб страницы
             <div class="segment">
-              <button data-tool="zoomOut" title="Уменьшить" data-icon="minus"></button>
-              <button data-tool="zoomReset" title="Сбросить масштаб">100%</button>
-              <button data-tool="zoomIn" title="Увеличить" data-icon="plus"></button>
+              <button data-tool="zoomOut" aria-label="Уменьшить" data-icon="minus"></button>
+              <button data-tool="zoomReset" aria-label="Сбросить масштаб">100%</button>
+              <button data-tool="zoomIn" aria-label="Увеличить" data-icon="plus"></button>
             </div>
           </div>
           <button data-tool="translate">
@@ -304,12 +318,22 @@
             <div id="accounts"></div>
           </div>
         </div>
-        <div class="row version">
-          <div>
-            <strong id="version"></strong>
-            <small id="updateStatus" role="status"></small>
+        <button id="updates" class="sectionToggle" aria-controls="updatesBody" aria-expanded="false">
+          <i data-icon="rotate-ccw"></i>Обновления
+          <span id="updateBadge"></span>
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div id="updatesBody" hidden>
+          <div class="version">
+            <div class="row">
+              <i id="updateSymbol"></i>
+              <div><strong id="version"></strong><small id="updateStatus" role="status"></small></div>
+            </div>
+            <div id="progressLine" hidden>
+              <progress max="100" aria-label="Загрузка обновления"></progress><span></span>
+            </div>
+            <button id="update" class="action">Проверить</button>
           </div>
-          <button id="update" class="action">Проверить</button>
         </div>
       </section>
       <section id="library" hidden>
@@ -336,6 +360,7 @@
     <script src="clock.js"></script>
     <script src="settings.js"></script>
     <script src="downloads.js"></script>
+    <script src="translate.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

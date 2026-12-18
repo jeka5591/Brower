@@ -62,17 +62,14 @@ api.onTabs((tabs) => {
   const star = $('#star');
   star.disabled = !active.url || !!active.error;
   star.setAttribute('aria-pressed', active.bookmarked);
-  star.title = active.bookmarked ? 'Удалить из закладок' : 'Добавить в закладки';
-  star.setAttribute('aria-label', star.title);
+  star.ariaLabel = active.bookmarked ? 'Удалить из закладок' : 'Добавить в закладки';
   $('#offer').hidden = !active.offer || active.private;
   const mask = $('#private');
-  mask.title = active.private
+  mask.ariaLabel = active.private
     ? 'Закрыть приватную вкладку и выйти из инкогнито'
     : 'Новая вкладка инкогнито';
-  mask.setAttribute('aria-label', mask.title);
   mask.setAttribute('aria-pressed', active.private);
-  $('#new').title = active.privateWindow ? 'Новая приватная вкладка' : 'Новая вкладка';
-  $('#new').setAttribute('aria-label', $('#new').title);
+  $('#new').ariaLabel = active.privateWindow ? 'Новая приватная вкладка' : 'Новая вкладка';
   $('#privateNotice').hidden = !active.private;
   $('#private').classList.toggle('selected', active.private);
   if (activeTab !== active.id) {
@@ -107,11 +104,17 @@ api.onTabs((tabs) => {
     }
     row.classList.toggle('active', tab.active);
     const label = row.firstChild;
-    if (label.title !== tab.title || !label.hasChildNodes()) {
-      label.title = tab.title;
+    if (
+      label.ariaLabel !== tab.title ||
+      label.dataset.site !== (tab.favicon || tab.url || '') ||
+      !label.hasChildNodes()
+    ) {
+      label.ariaLabel = tab.title;
+      label.dataset.site = tab.favicon || tab.url || '';
       const title = document.createElement('span');
       title.textContent = tab.title;
       label.replaceChildren(title);
+      if (tab.url) label.prepend(siteLogo(tab.favicon));
       if (tab.private) label.prepend(icon('venetian-mask'));
     }
     if (tab.active && activeTab !== tab.id) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -156,7 +159,20 @@ for (const id of ['settings', 'downloads', 'history', 'bookmarks']) {
 api.onWindow((expanded) => {
   const button = $('#expand');
   button.replaceChildren(icon(expanded ? 'copy' : 'square'));
-  button.title = expanded ? 'Восстановить' : 'Развернуть';
-  button.setAttribute('aria-label', button.title);
+  button.ariaLabel = expanded ? 'Восстановить' : 'Развернуть';
+});
+const notice = $('#updateNotice');
+notice.onclick = () => api.action('panel', 'updates');
+api.onUpdate((state) => {
+  notice.hidden = !state.version;
+  if (notice.hidden) return;
+  const label = state.ready
+    ? 'Перезапустить для обновления'
+    : state.failed
+      ? 'Доступна новая версия'
+      : 'Новая версия ' + state.version;
+  notice.ariaLabel = label;
+  notice.querySelector('span').textContent = state.busy ? label + ' · ' + state.percent + '%' : label;
+  notice.classList.toggle('ready', !!state.ready);
 });
 api.action('state');

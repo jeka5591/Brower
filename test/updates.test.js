@@ -51,7 +51,10 @@ function fixture(t) {
 }
 test('verified bundle is selected on the next launch without a second download', async (t) => {
   const { profile, updater, requests } = fixture(t);
-  const result = await updater.check();
+  const changes = [];
+  const result = await updater.check((version, progress) => changes.push([version, progress]));
+  assert.deepEqual(changes[0], ['0.4.0', 0]);
+  assert.deepEqual(changes.at(-1), ['0.4.0', 100]);
   assert.equal(result.version, '0.4.0');
   assert.equal(fs.readFileSync(result.exe, 'utf8'), 'test bundle');
   assert.deepEqual(new Updater(profile, '0.3.1').ready(), result);

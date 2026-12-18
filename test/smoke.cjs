@@ -23,6 +23,7 @@ async function until(fn) {
 async function run() {
   await app.whenReady();
   const firstWindow = BrowserWindow.getAllWindows()[0];
+  assert.ok(!firstWindow.isFullScreen() && !firstWindow.isMaximized());
   const shell = firstWindow.webContents;
   const js = (code) => shell.executeJavaScript(code);
   await until(() => js("!!document.querySelector('.tab.active')"));
@@ -133,7 +134,7 @@ async function run() {
   assert.ok(await js("!!document.querySelector('#shortcuts img')"));
   await click('#quit');
   assert.ok(
-    await js("document.querySelector('#shortcuts img').parentNode.title==='https://example.org/'"),
+    await js("document.querySelector('#shortcuts img').parentNode.dataset.tip==='https://example.org/'"),
   );
   await click('#shortcuts .shortcut:nth-last-child(2) .edit');
   await click('#clearLogo');
@@ -143,12 +144,16 @@ async function run() {
   await js("document.querySelector('#new').click()");
   await until(() => js("document.querySelectorAll('.tab').length===2"));
   const server = http.createServer((req, res) => {
+    if (req.url === '/favicon.ico') {
+      res.setHeader('Content-Type', 'image/png');
+      return res.end(Buffer.from(png, 'base64'));
+    }
     if (req.url === '/download') {
       res.setHeader('Content-Disposition', 'attachment; filename=test.txt');
       res.end('Kivox test');
     } else
       res.end(
-        '<title>Test site</title><body style="height:3000px"><a href="/two">Next</a><a href="/download" download>File</a>',
+        '<title>Test site</title><link rel="icon" href="/favicon.ico"><body style="height:3000px"><p>Hello world!</p><textarea>Never translate this</textarea><a href="/two">Next</a><a href="/download" download>File</a>',
       );
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -164,6 +169,7 @@ async function run() {
     await guest().executeJavaScript("typeof window.kivox+' '+typeof require"),
     'undefined undefined',
   );
+  await until(() => js("!!document.querySelector('.tab.active img.favicon')"));
   await guest().executeJavaScript("document.querySelector('a').click()", true);
   await until(() => js("document.querySelector('#url').value.endsWith('/two')"));
   await until(() => js("!document.querySelector('#back').disabled"));
@@ -189,6 +195,26 @@ async function run() {
   await until(() => js("document.querySelector('#engine').ariaLabel.includes('Яндекс')"));
   await open('translate');
   await until(() => panelJs("document.querySelector('#sourceURL').textContent.startsWith('http')"));
+  await press('#startTranslation');
+  await until(() => panel() === site);
+  assert.match(await site.executeJavaScript("document.querySelector('p').textContent"), /[А-Яа-я]/);
+  assert.equal(
+    await site.executeJavaScript("document.querySelector('textarea').value"),
+    'Never translate this',
+  );
+  await open('translate');
+  await until(() => panelJs("!document.querySelector('#restorePage').hidden"));
+  await press('#restorePage');
+  await until(() => panel() === site);
+  assert.equal(await site.executeJavaScript("document.querySelector('p').textContent"), 'Hello world!');
+  await open('settings');
+  await press('#updates');
+  await panelJs(
+    "renderUpdate({version:'0.5.0',update:{version:'0.5.1',percent:42,busy:true,message:'Загрузка'}})",
+  );
+  assert.equal(await panelJs("document.querySelector('#progressLine progress').value"), 42);
+  await panelJs("renderUpdate({version:'0.5.0',update:{ready:true,version:'0.5.1',message:'Готово'}})");
+  assert.ok(await panelJs("!!document.querySelector('.version[data-phase=ready] #updateSymbol svg')"));
   await dismiss();
   await open('settings');
   await press('#tools');
@@ -307,6 +333,7 @@ async function run() {
   await until(() => js("document.querySelector('#privateNotice').hidden"));
   await open('history');
   await until(() => panelJs("!!document.querySelector('#items .entry')"));
+  assert.ok(await panelJs("!!document.querySelector('#items .favicon')"));
   const history = await panelJs("document.querySelector('#items').textContent");
   assert.ok(history.includes('/two') && !history.includes('/private'));
   await press('#clear');
@@ -399,6 +426,19 @@ async function run() {
       "document.querySelector('#login').value==='example'&&document.querySelector('#pwd').value==='demo-password'",
     ),
   );
+  await open('settings');
+  await press('#passwords');
+  await until(() => panelJs("!!document.querySelector('#accounts [data-icon]')"));
+  await press('#accounts [data-icon]');
+  assert.ok(
+    await panelJs("document.querySelector('.deletePrompt').textContent.includes('Вы уверены?')"),
+  );
+  await press('.deletePrompt button:first-child');
+  assert.ok(await panelJs("!!document.querySelector('#accounts .entry')"));
+  await press('#accounts [data-icon]');
+  await press('.deletePrompt button:last-child');
+  await until(() => panelJs("!document.querySelector('#accounts .entry')"));
+  await dismiss();
   web.protocol.unhandle('https');
   server.close();
   console.log(

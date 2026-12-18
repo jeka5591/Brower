@@ -7,6 +7,7 @@ const {
   Menu,
   nativeTheme,
   shell,
+  screen,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -19,11 +20,13 @@ const APP_ID = 'dev.kivox.browser';
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 const { PasswordStore, httpsOrigin } = require('./passwords');
-const { pageTools, translationURL } = require('./page-tools');
+const { siteIcon } = require('./site-content');
+const { bindTranslation } = require('./translation');
+const { pageTools } = require('./page-tools');
 const controllers = new Set();
 let library, updater, privateSession, passwords, appearance;
 let checking = false,
-  updateState = { message: 'Проверка обновлений…' };
+  updateState = { message: 'Проверить наличие обновлений' };
 let serial = 0,
   iconName = 'icon';
 function broadcast(method) {
@@ -100,15 +103,26 @@ async function checkUpdates() {
   updateState = { message: 'Проверка обновлений…', busy: true };
   broadcast('sendPanel');
   try {
-    const next = await updater.check((version) => {
-      updateState = { message: 'Загружается версия ' + version, busy: true };
+    const next = await updater.check((version, percent) => {
+      updateState = {
+        version,
+        percent,
+        message: percent === 100 ? 'Проверяем и распаковываем…' : 'Загрузка Kivox ' + version,
+        busy: true,
+      };
       broadcast('sendPanel');
     });
     updateState = next
-      ? { message: 'Версия ' + next.version + ' готова к запуску', ready: true }
-      : { message: 'Установлена последняя версия' };
+      ? { message: 'Kivox ' + next.version + ' готов к запуску', version: next.version, ready: true }
+      : { message: 'Установлена последняя версия', current: true };
   } catch {
-    updateState = { message: 'Проверка не удалась. Повторим позже.' };
+    updateState = {
+      message: updateState.version
+        ? 'Не удалось скачать обновление. Повторите попытку.'
+        : 'Проверка не удалась. Повторим позже.',
+      version: updateState.version,
+      failed: true,
+    };
   } finally {
     checking = false;
     broadcast('sendPanel');
@@ -146,12 +160,17 @@ function launch(privateWindow = false) {
     panelName,
     appliedIcon = 'icon';
   Menu.setApplicationMenu(null);
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const width = Math.min(1260, Math.round(area.width * 0.92));
+  const height = Math.min(840, Math.round(area.height * 0.9));
   let window = new BrowserWindow({
     frame: false,
-    fullscreen: true,
+    movable: true,
     show: false,
-    width: 1260,
-    height: 840,
+    width,
+    height,
+    x: area.x + Math.floor((area.width - width) / 2),
+    y: area.y + Math.floor((area.height - height) / 2),
     minWidth: 650,
     minHeight: 470,
     title: 'Kivox',
@@ -164,8 +183,6 @@ function launch(privateWindow = false) {
       preload: path.join(__dirname, 'preload.js'),
       sandbox: true,
       contextIsolation: true,
-      additionalArguments:
-        app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
     },
   });
 
@@ -304,21 +321,12 @@ function launch(privateWindow = false) {
       }
     });
     wc.ipc.on('action', handleAction);
-    wc.ipc.handle('desktopIcon', (event) => {
-      if (
-        !app.isPackaged ||
-        process.platform !== 'win32' ||
-        event.sender !== layer?.webContents ||
-        panelName !== 'settings' ||
-        event.senderFrame !== event.sender.mainFrame
-      )
-        return;
-      try {
-        return updateDesktopIcon();
-      } catch {
-        return 'Не удалось обновить ярлык Kivox на рабочем столе.';
-      }
-    });
+    if (panelName === 'translate')
+      bindTranslation(
+        wc,
+        owner.error ? null : site,
+        () => layer?.webContents === wc && owner === current(),
+      );
 
     wc.ipc.handle('library', (event, action, data) => {
       if (
@@ -348,9 +356,11 @@ function launch(privateWindow = false) {
   }
 
   function sendPanel() {
+    window?.webContents.send('updateStatus', updateState);
     if (!layer || layer.webContents.isDestroyed()) return;
     layer.webContents.send('panel', {
       name: panelName,
+      openUpdates: layer.openUpdates,
       version: app.getVersion(),
       appearance,
       privateWindow,
@@ -361,6 +371,8 @@ function launch(privateWindow = false) {
     });
   }
   function showPanel(name) {
+    const openUpdates = name === 'updates';
+    if (openUpdates) name = 'settings';
     if (
       !['downloads', 'settings', 'history', 'bookmarks', 'engines', 'translate', 'passwords'].includes(
         name,
@@ -374,11 +386,10 @@ function launch(privateWindow = false) {
         preload: path.join(__dirname, 'preload.js'),
         sandbox: true,
         contextIsolation: true,
-        additionalArguments:
-          app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
       },
     });
     layer = view;
+    layer.openUpdates = openUpdates;
     view.setBackgroundColor('#00000000');
     const wc = view.webContents;
     bindPanel(wc);
@@ -453,6 +464,7 @@ function launch(privateWindow = false) {
         offer: !!tab.offer,
         bookmarked: !!tab.url && library.has(tab.url),
         title: tab.title,
+        favicon: tab.favicon,
         url: tab.url,
         back: !!tab.view?.webContents.navigationHistory.canGoBack(),
         forward: !!tab.view?.webContents.navigationHistory.canGoForward(),
@@ -572,6 +584,25 @@ function launch(privateWindow = false) {
         if (tab.view?.webContents === wc && webURL(url)) newTab(url, tab.private);
         return { action: 'deny' };
       });
+      let iconTask = 0,
+        iconRequested = false;
+      function fetchIcon(candidates) {
+        if (wc !== tab.view?.webContents || !webURL(wc.getURL())) return;
+        iconRequested = true;
+        const task = ++iconTask;
+        siteIcon(wc, candidates)
+          .then((png) => {
+            if (!png || task !== iconTask || wc.isDestroyed() || tab.view?.webContents !== wc) return;
+            tab.favicon = png;
+            if (!tab.private) library.setFavicon(tab.visitId, png);
+            send();
+          })
+          .catch(() => {});
+      }
+      wc.on('page-favicon-updated', (_, icons) => fetchIcon(icons));
+      wc.on('did-finish-load', () => {
+        if (!iconRequested) fetchIcon([]);
+      });
       wc.on('page-title-updated', (_, title) => {
         if (tab.view?.webContents !== wc) return;
         tab.title = title;
@@ -581,8 +612,14 @@ function launch(privateWindow = false) {
       for (const event of ['did-navigate', 'did-navigate-in-page']) {
         wc.on(event, (_, url, mainFrame) => {
           if (tab.view?.webContents !== wc || (event === 'did-navigate-in-page' && !mainFrame)) return;
+          if (event === 'did-navigate') {
+            iconTask++;
+            iconRequested = false;
+            tab.favicon = null;
+          }
           tab.url = wc.getURL();
-          if (!tab.private) tab.visitId = library.record(tab.url, wc.getTitle() || tab.url);
+          tab.title = wc.getTitle() || (webURL(tab.url) ? new URL(tab.url).hostname : tab.url);
+          if (!tab.private) tab.visitId = library.record(tab.url, tab.title, tab.favicon);
           send();
         });
       }
@@ -596,6 +633,7 @@ function launch(privateWindow = false) {
       wc.on('before-input-event', shortcuts);
     }
     tab.url = url;
+    tab.favicon = null;
     tab.title = new URL(url).hostname;
     layout();
     tab.view.webContents.loadURL(url).catch(() => {});
@@ -645,15 +683,7 @@ function launch(privateWindow = false) {
         window.webContents.send('address');
         return;
       }
-      if (panelName === 'translate' && name === 'translate') {
-        const url = translationURL(data, current()?.view?.webContents.getURL());
-        if (url) {
-          const incognito = current().private;
-          hidePanel();
-          newTab(url, incognito);
-        } else layer.webContents.send('translationChanged');
-        return;
-      }
+
       if (name === 'download' && panelName === 'downloads') controlDownload(data);
       if (name === 'openSaved' && ['history', 'bookmarks'].includes(panelName) && webURL(data)) {
         hidePanel();
@@ -676,7 +706,17 @@ function launch(privateWindow = false) {
           return;
         }
         if (name === 'appearance') {
+          const previous = iconName;
           setAppearance({ ...data, engine: appearance.engine });
+          if (app.isPackaged && process.platform === 'win32' && previous !== iconName) {
+            let status;
+            try {
+              status = updateDesktopIcon();
+            } catch {
+              status = 'Не удалось обновить ярлык Kivox.';
+            }
+            layer.webContents.send('iconStatus', status);
+          }
         }
         if (name === 'checkUpdates') checkUpdates();
         if (name === 'restart' && updateState.ready) {
@@ -695,6 +735,7 @@ function launch(privateWindow = false) {
     const history = current()?.view?.webContents.navigationHistory;
     switch (name) {
       case 'state':
+        sendPanel();
         send();
         sendDownloads();
         break;
@@ -765,6 +806,7 @@ function launch(privateWindow = false) {
           view: null,
           offer: false,
           visitId: null,
+          favicon: null,
           url: '',
           title: tab.private ? 'Инкогнито' : 'Новая вкладка',
           error: '',

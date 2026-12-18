@@ -20,7 +20,7 @@ function transfer(info) {
   const summary = document.createElement('div');
   summary.className = 'summary';
   const name = document.createElement('strong');
-  name.title = name.textContent = info.name;
+  name.dataset.tip = name.textContent = info.name;
   const status = document.createElement('small');
   status.textContent = (info.paused ? 'На паузе' : states[info.state]) + ' · ' + bytes(info.received);
   if (!info.done && info.total) status.textContent += ' из ' + bytes(info.total);

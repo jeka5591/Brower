@@ -2,7 +2,7 @@ const panel = $('#panel');
 const kind = new URLSearchParams(location.search).get('panel');
 const titles = {
   engines: 'Поисковая система',
-  translate: 'Переводчик',
+  translate: 'Kivox Translate',
   passwords: 'Пароли',
   settings: 'Настройки',
   history: 'История',
@@ -65,14 +65,49 @@ api.onPanel((state) => {
     initialized = true;
     Object.assign(prefs, state.appearance);
     settings();
+    if (state.openUpdates) $('#updates').click();
+  }
+  renderUpdate(state);
+});
+function renderUpdate(state) {
+  const u = state.update,
+    card = $('.version');
+  const phase = u.ready
+    ? 'ready'
+    : u.current
+      ? 'current'
+      : u.failed
+        ? 'failed'
+        : u.busy
+          ? 'busy'
+          : 'idle';
+  if (card.dataset.phase !== phase) {
+    card.dataset.phase = phase;
+    $('#updateSymbol').replaceChildren(
+      icon(u.ready || u.current ? 'check' : u.failed ? 'x' : 'rotate-ccw'),
+    );
+  }
+  $('#updateBadge').textContent = u.ready
+    ? 'Готово'
+    : u.version && u.busy
+      ? u.percent + '%'
+      : u.version
+        ? 'Новая версия'
+        : '';
+  const progress = $('#progressLine');
+  progress.hidden = !u.busy || !u.version;
+  if (!progress.hidden) {
+    progress.querySelector('progress').value = u.percent;
+    progress.querySelector('span').textContent = u.percent + '%';
   }
   $('#version').textContent = 'Kivox ' + state.version;
   $('#updateStatus').textContent = state.update.message;
   const button = $('#update');
   button.disabled = !!state.update.busy;
+  button.hidden = !!state.update.busy;
   button.textContent = state.update.ready ? 'Перезапустить' : 'Проверить';
   button.onclick = () => api.action(state.update.ready ? 'restart' : 'checkUpdates');
-});
+}
 if (kind === 'history' || kind === 'bookmarks') showLibrary();
 
 function showLibrary() {
@@ -88,10 +123,11 @@ function showLibrary() {
     const link = document.createElement('small');
     title.textContent = entry.title || entry.url;
     link.textContent = entry.url;
-    button.title = entry.url;
+    button.dataset.tip = entry.url;
     const body = document.createElement('span');
     body.className = 'summary';
     body.append(title, link);
+    if (kind === 'history') button.append(siteLogo(entry.favicon));
     button.append(body);
     if (kind === 'history') {
       const date = document.createElement('time');

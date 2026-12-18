@@ -1,26 +1,4 @@
 const path = require('node:path');
-const { webURL } = require('./navigation');
-
-function translationURL({ lang, text, page }, current) {
-  if (!['ru', 'en', 'de', 'fr', 'es', 'it', 'zh-CN', 'ja', 'tr', 'uk', 'pt', 'ko'].includes(lang))
-    return null;
-  const target = new URL('https://translate.google.com/');
-  target.searchParams.set('sl', 'auto');
-  target.searchParams.set('tl', lang);
-  if (text?.trim()) {
-    if (text.length > 2000) return null;
-    target.searchParams.set('text', text.trim());
-    target.searchParams.set('op', 'translate');
-  } else {
-    if (!webURL(page) || page !== current) return null;
-    const source = new URL(page);
-    if (source.username || source.password) return null;
-    source.hash = '';
-    target.pathname = '/translate';
-    target.searchParams.set('u', source.href);
-  }
-  return target.href;
-}
 const levels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 function pageTools(window, getSite) {
   const { dialog, app } = require('electron');
@@ -75,4 +53,4 @@ function pageTools(window, getSite) {
   }
   return { zoom, changeZoom, print, save };
 }
-module.exports = { pageTools, translationURL };
+module.exports = { pageTools };

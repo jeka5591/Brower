@@ -38,7 +38,7 @@ function drawLinks() {
   }
   links.forEach((link, index) => {
     const button = document.createElement('button');
-    button.title = link.url;
+    button.dataset.tip = link.url;
     button.setAttribute('aria-label', link.name);
     button.append(symbol(link));
     button.onclick = () => visit(link.url);
