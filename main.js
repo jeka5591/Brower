@@ -2,7 +2,7 @@ const {
   app,
   BrowserWindow,
   WebContentsView,
-  ipcMain,
+  safeStorage,
   session,
   Menu,
   nativeTheme,
@@ -17,31 +17,26 @@ const { destination, webURL } = require('./navigation');
 const BAR = 94;
 const APP_ID = 'dev.kivox.browser';
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
-let layer, panelName, window, active, library, updater, privateSession;
-let serial = 0,
-  iconName = 'icon',
-  appearance;
+
+const { PasswordStore, httpsOrigin } = require('./passwords');
+const { pageTools, translationURL } = require('./page-tools');
+const controllers = new Set();
+let library, updater, privateSession, passwords, appearance;
 let checking = false,
   updateState = { message: 'Проверка обновлений…' };
-const windowsIcon = () =>
-  path.join(process.resourcesPath, iconName === 'icon' ? 'Kivox.ico' : iconName + '.ico');
+let serial = 0,
+  iconName = 'icon';
+function broadcast(method) {
+  for (const controller of controllers) controller[method]();
+}
 function setAppearance(prefs) {
   if (!prefs) return;
-  if (appearance?.theme !== prefs.theme) {
-    nativeTheme.themeSource = prefs.theme === 'white' ? 'light' : 'dark';
-    window.setBackgroundColor(prefs.theme === 'white' ? '#ffffff' : '#000000');
-  }
   appearance = prefs;
-  const next = ['icon', 'ice', 'prism', 'orbit'].includes(prefs.icon) ? prefs.icon : 'icon';
-  if (next !== iconName) {
-    iconName = next;
-    const file = path.join(__dirname, 'assets', iconName + '.png');
-    if (process.platform === 'darwin') app.dock?.setIcon(file);
-    else window.setIcon(process.platform === 'win32' && app.isPackaged ? windowsIcon() : file);
-  }
+  iconName = ['icon', 'ice', 'prism', 'orbit'].includes(prefs.icon) ? prefs.icon : 'icon';
+  broadcast('applyAppearance');
 }
-const tabs = new Map();
-const current = () => tabs.get(active);
+const windowsIcon = () =>
+  path.join(process.resourcesPath, iconName === 'icon' ? 'Kivox.ico' : iconName + '.ico');
 
 function updateDesktopIcon() {
   const shortcut = path.join(app.getPath('desktop'), 'Kivox.lnk');
@@ -63,21 +58,6 @@ function updateDesktopIcon() {
   return ok ? 'Ярлык Kivox на рабочем столе обновлён.' : 'Не удалось сохранить ярлык.';
 }
 
-ipcMain.handle('desktopIcon', (event) => {
-  if (
-    !app.isPackaged ||
-    process.platform !== 'win32' ||
-    event.sender !== layer?.webContents ||
-    panelName !== 'settings' ||
-    event.senderFrame !== event.sender.mainFrame
-  )
-    return;
-  try {
-    return updateDesktopIcon();
-  } catch {
-    return 'Не удалось обновить ярлык Kivox на рабочем столе.';
-  }
-});
 const downloads = new Map();
 let downloadId = 0,
   downloadTimer;
@@ -85,114 +65,8 @@ let downloadId = 0,
 function sendDownloads() {
   clearTimeout(downloadTimer);
   downloadTimer = null;
-  if (!window || window.isDestroyed()) return;
-  const list = [...downloads.values()]
-    .filter((entry) => entry.private === !!current()?.private)
-    .reverse()
-    .map(({ info }) => info);
-  window.webContents.send('downloads', list);
-  if (panelName === 'downloads') layer?.webContents.send('downloads', list);
+  broadcast('refreshDownloads');
 }
-
-function sendPanel() {
-  if (!layer || layer.webContents.isDestroyed()) return;
-  layer.webContents.send('panel', {
-    name: panelName,
-    version: app.getVersion(),
-    appearance,
-    update: updateState,
-  });
-}
-async function checkUpdates() {
-  if (checking || !updater) return;
-  checking = true;
-  updateState = { message: 'Проверка обновлений…', busy: true };
-  sendPanel();
-  try {
-    const next = await updater.check((version) => {
-      updateState = { message: 'Загружается версия ' + version, busy: true };
-      sendPanel();
-    });
-    updateState = next
-      ? { message: 'Версия ' + next.version + ' готова к запуску', ready: true }
-      : { message: 'Установлена последняя версия' };
-  } catch {
-    updateState = { message: 'Проверка не удалась. Повторим позже.' };
-  } finally {
-    checking = false;
-    sendPanel();
-  }
-}
-
-function showPanel(name) {
-  if (!['downloads', 'settings', 'history', 'bookmarks'].includes(name) || layer) return;
-  panelName = name;
-  const view = new WebContentsView({
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      sandbox: true,
-      contextIsolation: true,
-      additionalArguments:
-        app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
-    },
-  });
-  layer = view;
-  view.setBackgroundColor('#00000000');
-  const wc = view.webContents;
-  wc.on('will-navigate', (e) => e.preventDefault());
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('render-process-gone', () => {
-    if (layer === view) hidePanel();
-  });
-  window.contentView.addChildView(view);
-  fitPage();
-  wc.loadFile(path.join(__dirname, 'ui/panel.html'), {
-    query: { panel: name, theme: nativeTheme.themeSource },
-  })
-    .then(() => {
-      if (layer !== view) return;
-      sendPanel();
-      sendDownloads();
-      wc.focus();
-    })
-    .catch(() => {
-      if (layer === view) hidePanel();
-    });
-}
-
-function hidePanel() {
-  if (!layer) return;
-  const view = layer;
-  layer = null;
-  panelName = null;
-  window.contentView.removeChildView(view);
-  view.webContents.close();
-  (current()?.view?.webContents ?? window.webContents).focus();
-}
-
-ipcMain.handle('library', (event, action, data) => {
-  if (
-    !layer ||
-    layer.webContents !== event.sender ||
-    event.senderFrame !== event.sender.mainFrame ||
-    !['history', 'bookmarks'].includes(panelName)
-  )
-    return [];
-  if (action === 'remove' && Number.isSafeInteger(data.id)) library.remove(panelName, data.id);
-  if (action === 'clear' && panelName === 'history') library.clearHistory();
-  if (action !== 'list') send();
-  return library.query(panelName, data);
-});
-
-function toggleBookmark() {
-  const tab = current();
-  if (!tab?.view || tab.error) return;
-  const url = tab.view.webContents.getURL();
-  if (!webURL(url)) return;
-  library.toggle(url, tab.title);
-  send();
-}
-
 function trackDownload(_event, item) {
   const info = { id: ++downloadId, name: item.getFilename(), state: 'progressing' };
   const entry = { info, item, private: this === privateSession };
@@ -220,89 +94,29 @@ function trackDownload(_event, item) {
   sendDownloads();
 }
 
-function controlDownload({ id, command }) {
-  const entry = downloads.get(id);
-  if (!entry || entry.private !== !!current()?.private) return;
-  const { item, info } = entry;
-  if (item) {
-    if (command === 'pause') item.pause();
-    if (command === 'resume' && item.canResume()) item.resume();
-    if (command === 'cancel') {
-      item.cancel();
-      return;
-    }
-    info.paused = item.isPaused();
-    info.resumable = item.canResume();
-  } else if (command === 'reveal' && info.state === 'completed' && entry.path) {
-    shell.showItemInFolder(entry.path);
-  } else if (command === 'remove') downloads.delete(id);
-  sendDownloads();
-}
-
-function send() {
-  if (!window || window.isDestroyed()) return;
-  window.webContents.send(
-    'tabs',
-    [...tabs].map(([id, tab]) => ({
-      id,
-      active: id === active,
-      private: tab.private,
-      bookmarked: !!tab.url && library.has(tab.url),
-      title: tab.title,
-      url: tab.url,
-      back: !!tab.view?.webContents.navigationHistory.canGoBack(),
-      forward: !!tab.view?.webContents.navigationHistory.canGoForward(),
-      error: tab.error,
-    })),
-  );
-}
-
-function fitPage() {
-  const [width, height] = window.getContentSize();
-  current()?.view?.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
-  layer?.setBounds({ x: 0, y: 0, width, height });
-}
-
-function layout() {
-  if (!window) return;
-  const view = !current()?.error ? current()?.view : null;
-  const old = window.contentView.children.find((child) => child !== layer);
-  if (old !== view) {
-    if (old) window.contentView.removeChildView(old);
-    if (view) window.contentView.addChildView(view, 0);
-    fitPage();
+async function checkUpdates() {
+  if (checking || !updater) return;
+  checking = true;
+  updateState = { message: 'Проверка обновлений…', busy: true };
+  broadcast('sendPanel');
+  try {
+    const next = await updater.check((version) => {
+      updateState = { message: 'Загружается версия ' + version, busy: true };
+      broadcast('sendPanel');
+    });
+    updateState = next
+      ? { message: 'Версия ' + next.version + ' готова к запуску', ready: true }
+      : { message: 'Установлена последняя версия' };
+  } catch {
+    updateState = { message: 'Проверка не удалась. Повторим позже.' };
+  } finally {
+    checking = false;
+    broadcast('sendPanel');
   }
-  send();
-  sendDownloads();
-}
-
-function newTab(url, isPrivate = false) {
-  active = ++serial;
-  tabs.set(active, {
-    private: isPrivate,
-    title: isPrivate ? 'Инкогнито' : 'Новая вкладка',
-    url: '',
-    view: null,
-    error: '',
-  });
-  if (url) visit(url);
-  else layout();
-}
-
-function closeTab(id) {
-  const tab = tabs.get(id);
-  if (!tab) return;
-  const ids = [...tabs.keys()],
-    index = ids.indexOf(id);
-  tabs.delete(id);
-  if (active === id) active = ids[index + 1] ?? ids[index - 1];
-  if (!tabs.size) newTab();
-  else layout();
-  tab.view?.webContents.close();
-  if (tab.private && ![...tabs.values()].some((t) => t.private)) endPrivateSession();
 }
 
 function endPrivateSession() {
+  if ([...controllers].some((c) => c.hasPrivate())) return;
   const sessionToClear = privateSession;
   privateSession = null;
   if (sessionToClear) {
@@ -325,193 +139,14 @@ function sessionFor(tab) {
     privateSession = configureSession(session.fromPartition('private-' + serial, { cache: false }));
   return privateSession;
 }
-function visit(url) {
-  if (!webURL(url)) return;
-  const tab = current();
-  tab.error = '';
-  if (!tab.view) {
-    tab.view = new WebContentsView({
-      webPreferences: {
-        session: sessionFor(tab),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-      },
-    });
-    const wc = tab.view.webContents;
-    for (const event of ['will-navigate', 'will-redirect']) {
-      wc.on(event, (e, target) => {
-        if (!webURL(target)) e.preventDefault();
-      });
-    }
-    wc.setWindowOpenHandler(({ url }) => {
-      if (tab.view?.webContents === wc && webURL(url)) newTab(url, tab.private);
-      return { action: 'deny' };
-    });
-    wc.on('page-title-updated', (_, title) => {
-      if (tab.view?.webContents !== wc) return;
-      tab.title = title;
-      if (!tab.private) library.retitle(tab.visitId, title);
-      send();
-    });
-    for (const event of ['did-navigate', 'did-navigate-in-page']) {
-      wc.on(event, (_, url, mainFrame) => {
-        if (tab.view?.webContents !== wc || (event === 'did-navigate-in-page' && !mainFrame)) return;
-        tab.url = wc.getURL();
-        if (!tab.private) tab.visitId = library.record(tab.url, wc.getTitle() || tab.url);
-        send();
-      });
-    }
-    wc.on('did-fail-load', (_, code, description, failedURL, mainFrame) => {
-      if (mainFrame && code !== -3) {
-        tab.error = description;
-        tab.url = failedURL;
-        layout();
-      }
-    });
-    wc.on('before-input-event', shortcuts);
-  }
-  tab.url = url;
-  tab.title = new URL(url).hostname;
-  layout();
-  tab.view.webContents.loadURL(url).catch(() => {});
-}
 
-function shortcuts(event, input) {
-  if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
-  const key = (input.code?.match(/^Key([A-Z])$/)?.[1] || input.key).toLowerCase();
-  const panelKeys = { h: 'history', j: 'downloads', b: 'bookmarks' };
-  if (
-    !['t', 'w', 'l', 'r', 'd', ...Object.keys(panelKeys)].includes(key) &&
-    !(key === 'n' && input.shift)
-  )
-    return;
-  event.preventDefault();
-  if (layer) return;
-  if (panelKeys[key]) showPanel(panelKeys[key]);
-  if (key === 'd') toggleBookmark();
-  if (key === 'n') newTab(null, true);
-  if (key === 't') newTab(null, current()?.private);
-  if (key === 'w') closeTab(active);
-  if (key === 'l') {
-    window.webContents.focus();
-    window.webContents.send('address');
-  }
-  if (key === 'r') reload();
-}
-function reload() {
-  if (current().error) visit(current().url);
-  else current().view?.webContents.reload();
-}
-
-ipcMain.on('action', (event, name, data) => {
-  if (layer && event.sender === layer.webContents && event.senderFrame === event.sender.mainFrame) {
-    if (name === 'dismiss') hidePanel();
-    if (name === 'download' && panelName === 'downloads') controlDownload(data);
-    if (name === 'openSaved' && ['history', 'bookmarks'].includes(panelName) && webURL(data)) {
-      hidePanel();
-      visit(data);
-    }
-    if (panelName === 'settings') {
-      if (name === 'appearance') {
-        setAppearance(data);
-        window.webContents.send('appearance', data);
-      }
-      if (name === 'checkUpdates') checkUpdates();
-      if (name === 'restart' && updateState.ready) {
-        app.relaunch();
-        app.quit();
-      }
-    }
-    return;
-  }
-  if (
-    !window ||
-    event.sender !== window.webContents ||
-    event.senderFrame !== window.webContents.mainFrame
-  )
-    return;
-  const history = current()?.view?.webContents.navigationHistory;
-  switch (name) {
-    case 'state':
-      send();
-      sendDownloads();
-      break;
-    case 'panel':
-      showPanel(data);
-      break;
-    case 'appearance':
-      setAppearance(data);
-      break;
-    case 'private':
-      newTab(null, true);
-      break;
-    case 'bookmark':
-      toggleBookmark();
-      break;
-    case 'minimize':
-      window.minimize();
-      break;
-    case 'expand':
-      if (window.isFullScreen()) window.setFullScreen(false);
-      else if (window.isMaximized()) window.unmaximize();
-      else window.maximize();
-      break;
-    case 'exit':
-      window.close();
-      break;
-    case 'new':
-      newTab(null, current()?.private);
-      break;
-    case 'close':
-      closeTab(data);
-      break;
-    case 'select':
-      if (tabs.has(data)) {
-        active = data;
-        layout();
-      }
-      break;
-    case 'back':
-      if (history?.canGoBack()) {
-        current().error = '';
-        layout();
-        history.goBack();
-      }
-      break;
-    case 'forward':
-      if (history?.canGoForward()) {
-        current().error = '';
-        layout();
-        history.goForward();
-      }
-      break;
-    case 'reload':
-      reload();
-      break;
-    case 'home': {
-      const tab = current(),
-        view = tab.view;
-      Object.assign(tab, {
-        view: null,
-        visitId: null,
-        url: '',
-        title: tab.private ? 'Инкогнито' : 'Новая вкладка',
-        error: '',
-      });
-      layout();
-      view?.webContents.close();
-      break;
-    }
-    case 'visit':
-      if (typeof data?.text === 'string') visit(destination(data.text, data.engine, data.searchOnly));
-      break;
-  }
-});
-
-function launch() {
+function launch(privateWindow = false) {
+  let active,
+    layer,
+    panelName,
+    appliedIcon = 'icon';
   Menu.setApplicationMenu(null);
-  window = new BrowserWindow({
+  let window = new BrowserWindow({
     frame: false,
     fullscreen: true,
     show: false,
@@ -533,6 +168,617 @@ function launch() {
         app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
     },
   });
+
+  const tools = pageTools(window, () => (current()?.error ? null : current()?.view?.webContents));
+  const controller = {
+    clearOffers() {
+      for (const tab of tabs.values()) tab.offer = false;
+      send();
+    },
+    window,
+    privateWindow,
+    activateNormal,
+    send,
+    refreshDownloads,
+    sendPanel,
+    applyAppearance,
+    hasPrivate: () => [...tabs.values()].some((t) => t.private),
+  };
+  controllers.add(controller);
+  function applyAppearance() {
+    if (!window || window.isDestroyed()) return;
+    if (appliedIcon !== iconName) {
+      appliedIcon = iconName;
+      const file = path.join(__dirname, 'assets', iconName + '.png');
+      if (process.platform === 'darwin') app.dock?.setIcon(file);
+      else window.setIcon(process.platform === 'win32' && app.isPackaged ? windowsIcon() : file);
+    }
+    window.webContents.send('appearance', appearance);
+  }
+  function bindPasswordForm(tab, wc) {
+    function clearOffer() {
+      if (tab.offer) {
+        tab.offer = false;
+        send();
+      }
+    }
+    wc.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) clearOffer();
+    });
+    wc.on('did-navigate', clearOffer);
+    wc.ipc.on('loginOffer', (event, filled) => {
+      if (
+        tab.view?.webContents !== wc ||
+        event.senderFrame !== wc.mainFrame ||
+        !httpsOrigin(wc.getURL())
+      )
+        return;
+      tab.offer = filled === true && passwords.enabled;
+      send();
+    });
+  }
+  function requestForm(site, frame, channel, payload, reply) {
+    return new Promise((resolve, reject) => {
+      const finish = (error, result) => {
+        clearTimeout(timeout);
+        if (!site.isDestroyed()) site.ipc.removeListener(reply, receive);
+        site.removeListener('destroyed', abort);
+        site.removeListener('did-navigate', abort);
+        if (error) reject(error);
+        else resolve(result);
+      };
+      const abort = () => finish(Error('Form unavailable'));
+      function receive(event, data) {
+        if (event.senderFrame === frame && frame === site.mainFrame) finish(null, data);
+      }
+      const timeout = setTimeout(abort, 3000);
+      site.once('destroyed', abort);
+      site.once('did-navigate', abort);
+      site.ipc.on(reply, receive);
+      try {
+        frame.send(channel, payload);
+      } catch {
+        abort();
+      }
+    });
+  }
+  function bindPanel(wc) {
+    const owner = current(),
+      site = owner?.view?.webContents;
+    const frame = site?.mainFrame;
+    const origin = site && httpsOrigin(site.getURL());
+    const matchesSite = () =>
+      origin &&
+      owner === current() &&
+      owner.view?.webContents === site &&
+      !site.isDestroyed() &&
+      site.mainFrame === frame &&
+      httpsOrigin(site.getURL()) === origin &&
+      !owner.error;
+    let busy = false;
+    wc.ipc.handle('passwords', async (event, command, id) => {
+      const allowed = () =>
+        layer?.webContents === wc &&
+        ['settings', 'passwords'].includes(panelName) &&
+        !owner.private &&
+        current() === owner;
+      if (event.senderFrame !== wc.mainFrame || !allowed() || busy)
+        return { error: 'Действие недоступно.' };
+      busy = true;
+      try {
+        if (command === 'toggle') {
+          passwords.enabled = !!id;
+          if (!passwords.enabled) broadcast('clearOffers');
+        }
+        if (command === 'remove' && Number.isSafeInteger(id)) passwords.remove(id);
+        if (command === 'save') {
+          if (!matchesSite() || !owner.offer || !passwords.enabled) throw Error();
+          const pair = await requestForm(site, frame, 'saveRequested', origin, 'loginResponse');
+          if (!pair || !matchesSite() || !allowed()) throw Error();
+          await passwords.save(origin, pair.username, pair.password);
+          owner.offer = false;
+          send();
+        }
+        if (command === 'fill' && Number.isSafeInteger(id)) {
+          if (!matchesSite()) throw Error();
+          const data = await passwords.get(id, origin);
+          if (!data || !matchesSite() || !allowed()) throw Error();
+          if (!(await requestForm(site, frame, 'fillRequested', data, 'fillResult'))) throw Error();
+          owner.offer = false;
+          send();
+          return { filled: true };
+        }
+        const list = await passwords.list();
+        return {
+          ...list,
+          entries:
+            panelName === 'passwords' ? list.entries.filter((x) => x.origin === origin) : list.entries,
+          enabled: passwords.enabled,
+          origin: matchesSite() ? origin : null,
+          offer: !!owner.offer,
+        };
+      } catch {
+        return { error: 'Проверьте, что форма входа открыта и системное хранилище разблокировано.' };
+      } finally {
+        busy = false;
+      }
+    });
+    wc.ipc.on('action', handleAction);
+    wc.ipc.handle('desktopIcon', (event) => {
+      if (
+        !app.isPackaged ||
+        process.platform !== 'win32' ||
+        event.sender !== layer?.webContents ||
+        panelName !== 'settings' ||
+        event.senderFrame !== event.sender.mainFrame
+      )
+        return;
+      try {
+        return updateDesktopIcon();
+      } catch {
+        return 'Не удалось обновить ярлык Kivox на рабочем столе.';
+      }
+    });
+
+    wc.ipc.handle('library', (event, action, data) => {
+      if (
+        !layer ||
+        layer.webContents !== event.sender ||
+        event.senderFrame !== event.sender.mainFrame ||
+        !['history', 'bookmarks'].includes(panelName)
+      )
+        return [];
+      if (action === 'remove' && Number.isSafeInteger(data.id)) library.remove(panelName, data.id);
+      if (action === 'clear' && panelName === 'history') library.clearHistory();
+      if (action !== 'list') broadcast('send');
+      return library.query(panelName, data);
+    });
+  }
+  const tabs = new Map();
+  const current = () => tabs.get(active);
+
+  function refreshDownloads() {
+    if (!window || window.isDestroyed()) return;
+    const list = [...downloads.values()]
+      .filter((entry) => entry.private === !!current()?.private)
+      .reverse()
+      .map(({ info }) => info);
+    window.webContents.send('downloads', list);
+    if (panelName === 'downloads') layer?.webContents.send('downloads', list);
+  }
+
+  function sendPanel() {
+    if (!layer || layer.webContents.isDestroyed()) return;
+    layer.webContents.send('panel', {
+      name: panelName,
+      version: app.getVersion(),
+      appearance,
+      privateWindow,
+      privateTab: !!current()?.private,
+      zoom: tools.zoom(),
+      page: current()?.error ? '' : current()?.view?.webContents.getURL() || '',
+      update: updateState,
+    });
+  }
+  function showPanel(name) {
+    if (
+      !['downloads', 'settings', 'history', 'bookmarks', 'engines', 'translate', 'passwords'].includes(
+        name,
+      ) ||
+      layer
+    )
+      return;
+    panelName = name;
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        sandbox: true,
+        contextIsolation: true,
+        additionalArguments:
+          app.isPackaged && process.platform === 'win32' ? ['--kivox-desktop-icon'] : [],
+      },
+    });
+    layer = view;
+    view.setBackgroundColor('#00000000');
+    const wc = view.webContents;
+    bindPanel(wc);
+    wc.on('will-navigate', (e) => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('render-process-gone', () => {
+      if (layer === view) hidePanel();
+    });
+    window.contentView.addChildView(view);
+    fitPage();
+    wc.loadFile(path.join(__dirname, 'ui/panel.html'), {
+      query: { panel: name },
+    })
+      .then(() => {
+        if (layer !== view) return;
+        sendPanel();
+        sendDownloads();
+        wc.focus();
+      })
+      .catch(() => {
+        if (layer === view) hidePanel();
+      });
+  }
+
+  function hidePanel() {
+    if (!layer) return;
+    const view = layer;
+    layer = null;
+    panelName = null;
+    window.contentView.removeChildView(view);
+    view.webContents.close();
+    (current()?.view?.webContents ?? window.webContents).focus();
+  }
+
+  function toggleBookmark() {
+    const tab = current();
+    if (!tab?.view || tab.error) return;
+    const url = tab.view.webContents.getURL();
+    if (!webURL(url)) return;
+    library.toggle(url, tab.title);
+    broadcast('send');
+  }
+
+  function controlDownload({ id, command }) {
+    const entry = downloads.get(id);
+    if (!entry || entry.private !== !!current()?.private) return;
+    const { item, info } = entry;
+    if (item) {
+      if (command === 'pause') item.pause();
+      if (command === 'resume' && item.canResume()) item.resume();
+      if (command === 'cancel') {
+        item.cancel();
+        return;
+      }
+      info.paused = item.isPaused();
+      info.resumable = item.canResume();
+    } else if (command === 'reveal' && info.state === 'completed' && entry.path) {
+      shell.showItemInFolder(entry.path);
+    } else if (command === 'remove') downloads.delete(id);
+    sendDownloads();
+  }
+
+  function send() {
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send(
+      'tabs',
+      [...tabs].map(([id, tab]) => ({
+        id,
+        active: id === active,
+        private: tab.private,
+        privateWindow,
+        offer: !!tab.offer,
+        bookmarked: !!tab.url && library.has(tab.url),
+        title: tab.title,
+        url: tab.url,
+        back: !!tab.view?.webContents.navigationHistory.canGoBack(),
+        forward: !!tab.view?.webContents.navigationHistory.canGoForward(),
+        error: tab.error,
+      })),
+    );
+  }
+
+  function fitPage() {
+    const [width, height] = window.getContentSize();
+    current()?.view?.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
+    layer?.setBounds({ x: 0, y: 0, width, height });
+  }
+
+  function layout() {
+    if (!window) return;
+    const view = !current()?.error ? current()?.view : null;
+    const old = window.contentView.children.find((child) => child !== layer);
+    if (old !== view) {
+      if (old) window.contentView.removeChildView(old);
+      if (view) window.contentView.addChildView(view, 0);
+      fitPage();
+    }
+    send();
+    sendDownloads();
+  }
+
+  function newTab(url, isPrivate = privateWindow) {
+    const previous = active;
+    active = ++serial;
+    tabs.set(active, {
+      private: isPrivate,
+      previous,
+      title: isPrivate ? 'Инкогнито' : 'Новая вкладка',
+      url: '',
+      view: null,
+      error: '',
+    });
+    if (url) visit(url);
+    else layout();
+  }
+
+  function closeTab(id) {
+    const tab = tabs.get(id);
+    if (!tab) return;
+    const ids = [...tabs.keys()],
+      index = ids.indexOf(id);
+    tabs.delete(id);
+    if (active === id) active = ids[index + 1] ?? ids[index - 1];
+    if (!tabs.size && privateWindow) {
+      tab.view?.webContents.close();
+      window.close();
+      return;
+    }
+    if (!tabs.size) newTab();
+    else layout();
+    tab.view?.webContents.close();
+    if (tab.private && ![...tabs.values()].some((t) => t.private)) endPrivateSession();
+  }
+
+  function activateNormal() {
+    const tab = current();
+    if (!tab?.private || privateWindow) return;
+    hidePanel();
+    const normal =
+      tabs.get(tab.previous)?.private === false
+        ? tab.previous
+        : [...tabs.keys()].find((id) => !tabs.get(id).private);
+    if (normal === undefined) newTab();
+    else {
+      active = normal;
+      layout();
+    }
+  }
+
+  function togglePrivate() {
+    const tab = current();
+    if (!tab.private) {
+      newTab(null, true);
+      return;
+    }
+    const id = active;
+    if (privateWindow) {
+      const target = [...controllers].find((c) => !c.privateWindow);
+      if (target) {
+        target.activateNormal();
+        const normal = target.window;
+        if (normal.isMinimized()) normal.restore();
+        normal.show();
+        normal.focus();
+      } else launch();
+    } else activateNormal();
+    closeTab(id);
+  }
+  function visit(url) {
+    if (!webURL(url)) return;
+    const tab = current();
+    tab.error = '';
+    if (!tab.view) {
+      tab.view = new WebContentsView({
+        webPreferences: {
+          session: sessionFor(tab),
+          ...(tab.private ? {} : { preload: path.join(__dirname, 'login-preload.js') }),
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      const wc = tab.view.webContents;
+      if (!tab.private) bindPasswordForm(tab, wc);
+      for (const event of ['will-navigate', 'will-redirect']) {
+        wc.on(event, (e, target) => {
+          if (!webURL(target)) e.preventDefault();
+        });
+      }
+      wc.setWindowOpenHandler(({ url }) => {
+        if (tab.view?.webContents === wc && webURL(url)) newTab(url, tab.private);
+        return { action: 'deny' };
+      });
+      wc.on('page-title-updated', (_, title) => {
+        if (tab.view?.webContents !== wc) return;
+        tab.title = title;
+        if (!tab.private) library.retitle(tab.visitId, title);
+        send();
+      });
+      for (const event of ['did-navigate', 'did-navigate-in-page']) {
+        wc.on(event, (_, url, mainFrame) => {
+          if (tab.view?.webContents !== wc || (event === 'did-navigate-in-page' && !mainFrame)) return;
+          tab.url = wc.getURL();
+          if (!tab.private) tab.visitId = library.record(tab.url, wc.getTitle() || tab.url);
+          send();
+        });
+      }
+      wc.on('did-fail-load', (_, code, description, failedURL, mainFrame) => {
+        if (mainFrame && code !== -3) {
+          tab.error = description;
+          tab.url = failedURL;
+          layout();
+        }
+      });
+      wc.on('before-input-event', shortcuts);
+    }
+    tab.url = url;
+    tab.title = new URL(url).hostname;
+    layout();
+    tab.view.webContents.loadURL(url).catch(() => {});
+  }
+
+  function shortcuts(event, input) {
+    if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    const key = (input.code?.match(/^Key([A-Z])$/)?.[1] || input.key).toLowerCase();
+    const panelKeys = { h: 'history', j: 'downloads', b: 'bookmarks' };
+    if (
+      !['t', 'w', 'l', 'r', 'd', 'n', 's', 'p', '+', '=', '-', '0', ...Object.keys(panelKeys)].includes(
+        key,
+      )
+    )
+      return;
+    event.preventDefault();
+    if (layer) return;
+    if (panelKeys[key]) showPanel(panelKeys[key]);
+    if (key === 'd') toggleBookmark();
+    if (key === 'n') input.shift ? newTab(null, true) : launch();
+    if (key === 't') newTab();
+    if (key === 's') tools.save();
+    if (key === 'p') tools.print();
+    if (['+', '=', '-', '0'].includes(key)) tools.changeZoom(key === '0' ? 0 : key === '-' ? -1 : 1);
+    if (key === 'w') closeTab(active);
+    if (key === 'l') {
+      window.webContents.focus();
+      window.webContents.send('address');
+    }
+    if (key === 'r') reload();
+  }
+  function reload() {
+    if (current().error) visit(current().url);
+    else current().view?.webContents.reload();
+  }
+
+  function handleAction(event, name, data) {
+    if (layer && event.sender === layer.webContents && event.senderFrame === event.sender.mainFrame) {
+      if (name === 'dismiss') {
+        hidePanel();
+        return;
+      }
+      if (panelName === 'engines' && name === 'engine' && ['Google', 'Яндекс'].includes(data)) {
+        hidePanel();
+        setAppearance({ ...appearance, engine: data });
+        window.webContents.focus();
+        window.webContents.send('address');
+        return;
+      }
+      if (panelName === 'translate' && name === 'translate') {
+        const url = translationURL(data, current()?.view?.webContents.getURL());
+        if (url) {
+          const incognito = current().private;
+          hidePanel();
+          newTab(url, incognito);
+        } else layer.webContents.send('translationChanged');
+        return;
+      }
+      if (name === 'download' && panelName === 'downloads') controlDownload(data);
+      if (name === 'openSaved' && ['history', 'bookmarks'].includes(panelName) && webURL(data)) {
+        hidePanel();
+        visit(data);
+      }
+      if (panelName === 'settings') {
+        if (name === 'tool') {
+          if (data === 'zoomIn' || data === 'zoomOut' || data === 'zoomReset') {
+            tools.changeZoom(data === 'zoomReset' ? 0 : data === 'zoomIn' ? 1 : -1);
+            sendPanel();
+            return;
+          }
+          hidePanel();
+          if (data === 'window') launch();
+          if (data === 'privateWindow') launch(true);
+          if (data === 'new') newTab();
+          if (data === 'print') tools.print();
+          if (data === 'save') tools.save();
+          if (data === 'translate') showPanel('translate');
+          return;
+        }
+        if (name === 'appearance') {
+          setAppearance({ ...data, engine: appearance.engine });
+        }
+        if (name === 'checkUpdates') checkUpdates();
+        if (name === 'restart' && updateState.ready) {
+          app.relaunch();
+          app.quit();
+        }
+      }
+      return;
+    }
+    if (
+      !window ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame
+    )
+      return;
+    const history = current()?.view?.webContents.navigationHistory;
+    switch (name) {
+      case 'state':
+        send();
+        sendDownloads();
+        break;
+      case 'panel':
+        showPanel(data);
+        break;
+      case 'appearance':
+        if (appearance) applyAppearance();
+        else setAppearance(data);
+        break;
+      case 'dismissOffer':
+        current().offer = false;
+        send();
+        break;
+      case 'engine':
+        if (['Google', 'Яндекс'].includes(data)) setAppearance({ ...appearance, engine: data });
+        break;
+      case 'private':
+        togglePrivate();
+        break;
+      case 'bookmark':
+        toggleBookmark();
+        break;
+      case 'minimize':
+        window.minimize();
+        break;
+      case 'expand':
+        if (window.isFullScreen()) window.setFullScreen(false);
+        else if (window.isMaximized()) window.unmaximize();
+        else window.maximize();
+        break;
+      case 'exit':
+        window.close();
+        break;
+      case 'new':
+        newTab();
+        break;
+      case 'close':
+        closeTab(data);
+        break;
+      case 'select':
+        if (tabs.has(data)) {
+          active = data;
+          layout();
+        }
+        break;
+      case 'back':
+        if (history?.canGoBack()) {
+          current().error = '';
+          layout();
+          history.goBack();
+        }
+        break;
+      case 'forward':
+        if (history?.canGoForward()) {
+          current().error = '';
+          layout();
+          history.goForward();
+        }
+        break;
+      case 'reload':
+        reload();
+        break;
+      case 'home': {
+        const tab = current(),
+          view = tab.view;
+        Object.assign(tab, {
+          view: null,
+          offer: false,
+          visitId: null,
+          url: '',
+          title: tab.private ? 'Инкогнито' : 'Новая вкладка',
+          error: '',
+        });
+        layout();
+        view?.webContents.close();
+        break;
+      }
+      case 'visit':
+        if (typeof data?.text === 'string') visit(destination(data.text, data.engine, data.searchOnly));
+        break;
+    }
+  }
+  window.webContents.ipc.on('action', handleAction);
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('before-input-event', shortcuts);
@@ -545,11 +791,11 @@ function launch() {
     window.show();
     syncWindow();
   });
-  iconName = 'icon';
-  appearance = null;
+
   newTab();
   window.loadFile(path.join(__dirname, 'ui/index.html'));
   window.on('closed', () => {
+    controllers.delete(controller);
     window = null;
     layer?.webContents.close();
     layer = null;
@@ -578,6 +824,7 @@ app.whenReady().then(() => {
     // No other instance can be writing to a staging directory after we acquire the lock.
     updater.removeInterruptedDownloads().catch(() => {});
     app.on('second-instance', () => {
+      const window = BrowserWindow.getAllWindows()[0];
       if (window) {
         window.restore();
         window.show();
@@ -588,10 +835,12 @@ app.whenReady().then(() => {
     setInterval(checkUpdates, 6 * 60 * 60 * 1000).unref();
   } else updateState = { message: 'Режим разработки' };
   library = new Library(path.join(profile, 'library.sqlite'));
+  nativeTheme.themeSource = 'dark';
+  passwords = new PasswordStore(library.db, safeStorage);
   configureSession(session.fromPartition('persist:kivox-web'));
   launch();
   app.on('activate', () => {
-    if (!window) launch();
+    if (!controllers.size) launch();
   });
 });
 app.on('window-all-closed', () => {

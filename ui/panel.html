@@ -1,93 +1,341 @@
 <!doctype html>
-<html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
-<title>Kivox</title><link rel="stylesheet" href="style.css"></head>
-<body class="panel-layer">
-<svg class="defs" aria-hidden="true"><defs><symbol id="icon-search" viewBox="0 0 24 24">
-  <path d="m21 21-4.34-4.34" />
-  <circle cx="11" cy="11" r="8" />
-</symbol>
-<symbol id="icon-chevron-down" viewBox="0 0 24 24">
-  <path d="m6 9 6 6 6-6" />
-</symbol>
-<symbol id="icon-trash-2" viewBox="0 0 24 24">
-  <path d="M10 11v6" />
-  <path d="M14 11v6" />
-  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-  <path d="M3 6h18" />
-  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-</symbol>
-<symbol id="icon-sliders-horizontal" viewBox="0 0 24 24">
-  <path d="M10 5H3" />
-  <path d="M12 19H3" />
-  <path d="M14 3v4" />
-  <path d="M16 17v4" />
-  <path d="M21 12h-9" />
-  <path d="M21 19h-5" />
-  <path d="M21 5h-7" />
-  <path d="M8 10v4" />
-  <path d="M8 12H3" />
-</symbol>
-<symbol id="icon-rotate-ccw" viewBox="0 0 24 24">
-  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-  <path d="M3 3v5h5" />
-</symbol>
-<symbol id="icon-globe" viewBox="0 0 24 24">
-  <circle cx="12" cy="12" r="10" />
-  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-  <path d="M2 12h20" />
-</symbol><filter id="timeLens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-<feImage id="timeMap" preserveAspectRatio="none" width="100%" height="100%" result="map"/>
-<feDisplacementMap in="SourceGraphic" in2="map" scale="36" xChannelSelector="R" yChannelSelector="G"/>
-</filter><symbol id="icon-x" viewBox="0 0 24 24">
-  <path d="M18 6 6 18" />
-  <path d="m6 6 12 12" />
-</symbol>
-<symbol id="icon-folder-open" viewBox="0 0 24 24">
-  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-</symbol>
-<symbol id="icon-pause" viewBox="0 0 24 24">
-  <rect x="14" y="3" width="5" height="18" rx="1" />
-  <rect x="5" y="3" width="5" height="18" rx="1" />
-</symbol>
-<symbol id="icon-play" viewBox="0 0 24 24">
-  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
-</symbol>
-<symbol id="icon-file" viewBox="0 0 24 24">
-  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
-  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
-</symbol></defs></svg>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
+    />
+    <title>Kivox</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="panel-layer">
+    <svg class="defs" aria-hidden="true">
+      <defs>
+        <symbol id="icon-search" viewBox="0 0 24 24">
+          <path d="m21 21-4.34-4.34" />
+          <circle cx="11" cy="11" r="8" />
+        </symbol>
+        <symbol id="icon-chevron-down" viewBox="0 0 24 24">
+          <path d="m6 9 6 6 6-6" />
+        </symbol>
+        <symbol id="icon-trash-2" viewBox="0 0 24 24">
+          <path d="M10 11v6" />
+          <path d="M14 11v6" />
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+          <path d="M3 6h18" />
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </symbol>
+        <symbol id="icon-sliders-horizontal" viewBox="0 0 24 24">
+          <path d="M10 5H3" />
+          <path d="M12 19H3" />
+          <path d="M14 3v4" />
+          <path d="M16 17v4" />
+          <path d="M21 12h-9" />
+          <path d="M21 19h-5" />
+          <path d="M21 5h-7" />
+          <path d="M8 10v4" />
+          <path d="M8 12H3" />
+        </symbol>
+        <symbol id="icon-rotate-ccw" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </symbol>
+        <symbol id="icon-globe" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+          <path d="M2 12h20" />
+        </symbol>
+        <filter
+          id="timeLens"
+          x="0%"
+          y="0%"
+          width="100%"
+          height="100%"
+          color-interpolation-filters="sRGB"
+        >
+          <feImage id="timeMap" preserveAspectRatio="none" width="100%" height="100%" result="map" />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="map"
+            scale="36"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+        <symbol id="icon-x" viewBox="0 0 24 24">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </symbol>
+        <symbol id="icon-folder-open" viewBox="0 0 24 24">
+          <path
+            d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+          />
+        </symbol>
+        <symbol id="icon-pause" viewBox="0 0 24 24">
+          <rect x="14" y="3" width="5" height="18" rx="1" />
+          <rect x="5" y="3" width="5" height="18" rx="1" />
+        </symbol>
+        <symbol id="icon-play" viewBox="0 0 24 24">
+          <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+        </symbol>
+        <symbol id="icon-file" viewBox="0 0 24 24">
+          <path
+            d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+          />
+          <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+        </symbol>
+        <symbol id="icon-languages" viewBox="0 0 24 24">
+          <path
+            d="M3 5h12M9 3v2M5 8c1.8 3.4 4.1 5.7 7 7M13 5c-1.6 6.8-6 10-10 12m9 4 5-12 5 12m-8-4h6"
+          />
+        </symbol>
+        <symbol id="icon-key" viewBox="0 0 24 24">
+          <circle cx="8" cy="15" r="5" />
+          <path d="m12 11 9-9m-4 4 3 3m-6 0 2 2" />
+        </symbol>
+        <symbol id="icon-windows" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M3 9h18M7 6.5h.2M10 6.5h.2" />
+        </symbol>
+        <symbol id="icon-tools" viewBox="0 0 24 24">
+          <path
+            d="M14 5a5 5 0 0 0-1 6l-9 8a2 2 0 0 0 3 3l8-9a5.5 5.5 0 0 0 7-7l-4 4-4-4 4-4a6 6 0 0 0-4 3Z"
+          />
+        </symbol>
+        <symbol id="icon-printer" viewBox="0 0 24 24">
+          <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M17 11h.2" />
+          <rect x="6" y="14" width="12" height="7" rx="1" />
+        </symbol>
+        <symbol id="icon-save" viewBox="0 0 24 24">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </symbol>
+        <symbol id="icon-zoom" viewBox="0 0 24 24">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6M7 10h6M10 7v6" />
+        </symbol>
+        <symbol id="icon-yandex" viewBox="0 0 32 32">
+          <circle stroke="none" fill="#ff3125" cx="16" cy="16" r="16" />
+          <path
+            fill="white"
+            stroke="none"
+            d="M21.7 5.7h-5.3c-4.9 0-7.4 2.5-7.4 6.2 0 3 1.4 4.7 4 6.5l-4.6 7.8h4.1l5.1-8.8-1.8-1.2c-2.2-1.5-3-2.5-3-4.5 0-2.1 1.4-3.1 3.8-3.1H18v17.6h3.7z"
+          />
+        </symbol>
+        <symbol id="icon-google" viewBox="0 0 24 24" stroke="none">
+          <path
+            fill="#4285f4"
+            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5 5 0 0 1-2.2 3.29v2.76h3.56c2.08-1.92 3.28-4.74 3.28-8.06z"
+          />
+          <path
+            fill="#34a853"
+            d="M12 23c2.97 0 5.46-.98 7.28-2.69l-3.56-2.76c-.98.66-2.23 1.06-3.72 1.06a6.6 6.6 0 0 1-6.16-4.55H2.18v2.84A11 11 0 0 0 12 23z"
+          />
+          <path fill="#fbbc05" d="M5.84 14.06a6.6 6.6 0 0 1 0-4.12V7.1H2.18a11 11 0 0 0 0 9.8z" />
+          <path
+            fill="#ea4335"
+            d="M12 5.39c1.62 0 3.06.56 4.2 1.64l3.14-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.82 6.1l3.66 2.84A6.6 6.6 0 0 1 12 5.39z"
+          />
+        </symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24">
+          <path d="M20 6 9 17l-5-5" />
+        </symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </symbol>
+        <symbol id="icon-minus" viewBox="0 0 24 24">
+          <path d="M5 12h14" />
+        </symbol>
+        <symbol id="icon-venetian-mask" viewBox="0 0 24 24">
+          <path d="M18 11c-1.5 0-2.5.5-3 2" />
+          <path
+            d="M4 6a2 2 0 0 0-2 2v4a5 5 0 0 0 5 5 8 8 0 0 1 5 2 8 8 0 0 1 5-2 5 5 0 0 0 5-5V8a2 2 0 0 0-2-2h-3a8 8 0 0 0-5 2 8 8 0 0 0-5-2z"
+          />
+          <path d="M6 11c1.5 0 2.5.5 3 2" />
+        </symbol>
+      </defs>
+    </svg>
 
-<dialog id="panel" class="popup" aria-labelledby="heading">
-<div class="dialoghead"><h2 id="heading" tabindex="-1" autofocus></h2><button id="dismiss" data-icon="x" title="Закрыть"></button></div>
-<section id="transfers" hidden></section>
-<section id="settingsPage" hidden>
-<button id="desktopIcon" hidden>Обновить ярлык на рабочем столе</button>
-<div role="status" id="iconStatus"></div>
+    <dialog id="panel" class="popup" aria-labelledby="heading">
+      <div class="dialoghead">
+        <h2 id="heading" tabindex="-1" autofocus></h2>
+        <button id="dismiss" data-icon="x" title="Закрыть"></button>
+      </div>
+      <div id="topEngines" class="engineList" hidden></div>
+      <section id="translator" hidden>
+        <label class="row">
+          Перевести на
+          <select id="targetLang">
+            <option value="ru">Русский</option>
+            <option value="en">Английский</option>
+            <option value="de">Немецкий</option>
+            <option value="fr">Французский</option>
+            <option value="es">Испанский</option>
+            <option value="it">Итальянский</option>
+            <option value="zh-CN">Китайский</option>
+            <option value="ja">Японский</option>
+            <option value="tr">Турецкий</option>
+            <option value="uk">Украинский</option>
+            <option value="pt">Португальский</option>
+            <option value="ko">Корейский</option>
+          </select>
+        </label>
+        <textarea
+          maxlength="2000"
+          rows="4"
+          id="translationText"
+          aria-label="Текст для перевода"
+          placeholder="Введите текст для перевода"
+        ></textarea>
+        <p id="sourceURL" class="hint"></p>
+        <p id="translationHint" class="hint"></p>
+        <button id="startTranslation" class="primary"></button>
+      </section>
+      <section id="transfers" hidden></section>
+      <section id="settingsPage" hidden>
+        <button id="custom" class="sectionToggle" aria-controls="customize" aria-expanded="false">
+          <i data-icon="sliders-horizontal"></i>
+          Кастомизация
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div id="customize" hidden>
+          <div class="row">
+            <label>Эффект</label>
+            <div class="segment" id="surfaces">
+              <button data-value="liquid">Жидкое стекло</button>
+              <button data-value="matte">Обычный</button>
+            </div>
+          </div>
+          <h3>Иконка браузера</h3>
+          <div id="logos"></div>
+          <button id="desktopIcon" hidden>Обновить ярлык на рабочем столе</button>
+          <div role="status" id="iconStatus"></div>
+          <h3>Обои</h3>
+          <div id="walls"></div>
+          <div class="row">
+            <h3>Часы</h3>
+            <button id="reset">
+              <i data-icon="rotate-ccw"></i>
+              Сбросить
+            </button>
+          </div>
+          <div id="faces" class="segment" aria-label="Дизайн часов">
+            <button data-value="classic">Классика</button>
+            <button data-value="fine">Изящные</button>
+            <button data-value="digital">Цифровые</button>
+          </div>
+          <div id="preview" class="wall"><div id="sample"></div></div>
+          <div class="row">
+            <label for="glassTime">Жидкое стекло на часах</label>
+            <input id="glassTime" type="checkbox" role="switch" />
+          </div>
+          <div id="ranges"></div>
+        </div>
 
-<button id="custom" aria-expanded="false"><i data-icon="sliders-horizontal"></i>Кастомизация<i data-icon="chevron-down"></i></button>
-<div id="customize" hidden>
-<div class="row"><label>Тема</label><div class="segment" id="themes"><button data-value="black">Чёрная</button><button data-value="white">Белая</button></div></div>
-<div class="row"><label>Эффект</label><div class="segment" id="surfaces"><button data-value="liquid">Жидкое стекло</button><button data-value="matte">Обычный</button></div></div>
-<h3>Иконка браузера</h3><div id="logos"></div><h3>Обои</h3><div id="walls"></div>
-<div class="row"><h3>Часы</h3><button id="reset"><i data-icon="rotate-ccw"></i>Сбросить</button></div>
-<div id="faces" class="segment" aria-label="Дизайн часов"><button data-value="classic">Классика</button><button data-value="fine">Изящные</button><button data-value="digital">Цифровые</button></div>
-<div id="preview" class="wall"><div id="sample"></div></div>
-<div class="row"><label for="glassTime">Жидкое стекло на часах</label><input id="glassTime" type="checkbox" role="switch"></div>
-<div id="ranges"></div>
-
-</div>
-
-
-<div class="row version"><div><strong id="version"></strong><small id="updateStatus" role="status"></small></div>
-<button id="update" class="action">Проверить</button></div>
-</section>
-<section id="library" hidden>
-<label class="filter"><i data-icon="search"></i><input id="filter" type="search" placeholder="Поиск по названию или адресу" aria-label="Поиск"></label>
-<div id="items"></div>
-<button id="more" class="action" hidden>Показать ещё</button>
-<button id="clear" class="action" hidden>Очистить историю</button>
-<div class="row" id="confirm" hidden>Удалить всю историю?<button class="action" id="cancelClear">Отмена</button><button class="primary" id="erase">Удалить</button></div>
-</section>
-</dialog><script src="common.js"></script><script src="clock.js"></script><script src="settings.js"></script><script src="downloads.js"></script><script src="panel.js"></script></body></html>
+        <button id="windows" class="sectionToggle" aria-controls="windowsBody" aria-expanded="false">
+          <i data-icon="windows"></i>
+          Окна
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div class="commands" id="windowsBody" hidden>
+          <button data-tool="window">
+            <i data-icon="windows"></i>
+            Создать новое окно
+            <kbd>Ctrl N</kbd>
+          </button>
+          <button data-tool="privateWindow">
+            <i data-icon="venetian-mask"></i>
+            Создать приватное окно
+          </button>
+          <button data-tool="new">
+            <i data-icon="plus"></i>
+            <span>Создать новую вкладку</span>
+            <kbd>Ctrl T</kbd>
+          </button>
+        </div>
+        <button id="tools" class="sectionToggle" aria-controls="toolsBody" aria-expanded="false">
+          <i data-icon="tools"></i>
+          Инструменты
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div class="commands" id="toolsBody" hidden>
+          <p id="needPage" class="hint" hidden>
+            Откройте сайт, чтобы напечатать, сохранить или масштабировать страницу.
+          </p>
+          <button data-tool="print">
+            <i data-icon="printer"></i>
+            Печатать
+            <kbd>Ctrl P</kbd>
+          </button>
+          <div class="row zoom">
+            <i data-icon="zoom"></i>
+            Масштаб страницы
+            <div class="segment">
+              <button data-tool="zoomOut" title="Уменьшить" data-icon="minus"></button>
+              <button data-tool="zoomReset" title="Сбросить масштаб">100%</button>
+              <button data-tool="zoomIn" title="Увеличить" data-icon="plus"></button>
+            </div>
+          </div>
+          <button data-tool="translate">
+            <i data-icon="languages"></i>
+            Переводчик
+          </button>
+          <button data-tool="save">
+            <i data-icon="save"></i>
+            Сохранить как…
+            <kbd>Ctrl S</kbd>
+          </button>
+        </div>
+        <button id="passwords" class="sectionToggle" aria-controls="passwordsBody" aria-expanded="false">
+          <i data-icon="key"></i>
+          Пароли
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div class="commands" id="passwordsBody" hidden>
+          <div id="vault">
+            <div id="offerSwitch" class="row">
+              <label for="enablePasswords">Предлагать сохранение</label>
+              <input id="enablePasswords" type="checkbox" role="switch" />
+            </div>
+            <p class="hint" id="passwordStatus" role="status"></p>
+            <button id="savePassword" class="primary" hidden>Сохранить пароль</button>
+            <div id="accounts"></div>
+          </div>
+        </div>
+        <div class="row version">
+          <div>
+            <strong id="version"></strong>
+            <small id="updateStatus" role="status"></small>
+          </div>
+          <button id="update" class="action">Проверить</button>
+        </div>
+      </section>
+      <section id="library" hidden>
+        <label class="filter">
+          <i data-icon="search"></i>
+          <input
+            id="filter"
+            type="search"
+            placeholder="Поиск по названию или адресу"
+            aria-label="Поиск"
+          />
+        </label>
+        <div id="items"></div>
+        <button id="more" class="action" hidden>Показать ещё</button>
+        <button id="clear" class="action" hidden>Очистить историю</button>
+        <div class="row" id="confirm" hidden>
+          Удалить всю историю?
+          <button class="action" id="cancelClear">Отмена</button>
+          <button class="primary" id="erase">Удалить</button>
+        </div>
+      </section>
+    </dialog>
+    <script src="common.js"></script>
+    <script src="clock.js"></script>
+    <script src="settings.js"></script>
+    <script src="downloads.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

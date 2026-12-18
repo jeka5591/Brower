@@ -1,10 +1,16 @@
-const { app, BrowserWindow, webContents, session } = require('electron');
+const { app, BrowserWindow, webContents, session, dialog } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'kivox-smoke-')));
+const vault = require('../passwords');
+vault.PasswordStore = class TestVault extends vault.PasswordStore {
+  constructor(db) {
+    super(db, require('./vault-fixture.cjs')(), 'linux');
+  }
+};
 require('../main');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(fn) {
@@ -16,16 +22,23 @@ async function until(fn) {
 }
 async function run() {
   await app.whenReady();
-  const shell = BrowserWindow.getAllWindows()[0].webContents;
+  const firstWindow = BrowserWindow.getAllWindows()[0];
+  const shell = firstWindow.webContents;
   const js = (code) => shell.executeJavaScript(code);
   await until(() => js("!!document.querySelector('.tab.active')"));
   await until(() => js("!!document.querySelector('time').getAttribute('datetime')"));
   const click = (selector) => js('document.querySelector(' + JSON.stringify(selector) + ').click()');
-  const children = () => BrowserWindow.getAllWindows()[0].contentView.children;
+  const children = () => firstWindow.contentView.children;
   const panel = () => children().at(-1)?.webContents;
   const panelJs = (code) => panel().executeJavaScript(code);
-  const press = (selector) =>
-    panelJs('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  async function press(selector) {
+    const target = panel();
+    try {
+      await panelJs('document.querySelector(' + JSON.stringify(selector) + ').click()');
+    } catch (error) {
+      if (target === panel() || !error.message.includes('disposed')) throw error;
+    }
+  }
   async function open(id) {
     await click('#' + id);
     await until(() =>
@@ -54,7 +67,7 @@ async function run() {
   await open('settings');
   await press('#custom');
   await press('#logos [data-value=prism]');
-  await press('#themes button:last-child');
+  assert.ok(await panelJs("!document.querySelector('#themes')"));
   await press('#walls [data-value=halo]');
   await press('#glassTime');
   await press('#surfaces button:last-child');
@@ -65,7 +78,7 @@ async function run() {
   );
   assert.ok(
     await js(
-      "document.body.matches('[data-theme=white].matte') && document.querySelector('main').dataset.wall==='halo' && !document.querySelector('time').classList.contains('icy')",
+      "document.body.matches('.matte') && document.querySelector('main').dataset.wall==='halo' && !document.querySelector('time').classList.contains('icy')",
     ),
   );
   assert.ok(await panelJs("!document.querySelector('#full,#walls [data-value=white]')"));
@@ -102,6 +115,9 @@ async function run() {
   await dismiss();
   await click('#engine');
   await click('#engines button:last-child');
+  await until(() =>
+    js("document.querySelector('#urlEngine').getAttribute('aria-label')?.includes('Google')"),
+  );
   assert.ok(await js("JSON.parse(localStorage.getItem('kivox.appearance')).engine==='Google'"));
   await click('#shortcuts .shortcut:last-child button');
   const png = fs.readFileSync(path.join(__dirname, '../assets/icon.png')).toString('base64');
@@ -114,11 +130,14 @@ async function run() {
     document.querySelector('#site').value='example.org';
   })()`);
   await until(() => js("!!document.querySelector('#logoPreview img')"));
-  await click('#save');
+  assert.ok(await js("!!document.querySelector('#shortcuts img')"));
+  await click('#quit');
   assert.ok(
     await js("document.querySelector('#shortcuts img').parentNode.title==='https://example.org/'"),
   );
   await click('#shortcuts .shortcut:nth-last-child(2) .edit');
+  await click('#clearLogo');
+  assert.ok(await js("!document.querySelector('#shortcuts img')"));
   await click('#remove');
   assert.ok(await js("!document.querySelector('#shortcuts img')"));
   await js("document.querySelector('#new').click()");
@@ -159,6 +178,49 @@ async function run() {
   await until(() => fs.existsSync(target));
   const site = guest();
   await site.executeJavaScript('window.scrollTo(0,500);window.testState=42');
+  await click('#urlEngine');
+  await until(
+    () =>
+      panel()?.getURL().includes('panel=engines') &&
+      panelJs("!!document.querySelector('#topEngines button')"),
+  );
+  await press('#topEngines button');
+  await until(() => panel() === site);
+  await until(() => js("document.querySelector('#engine').ariaLabel.includes('Яндекс')"));
+  await open('translate');
+  await until(() => panelJs("document.querySelector('#sourceURL').textContent.startsWith('http')"));
+  await dismiss();
+  await open('settings');
+  await press('#tools');
+  await press('[data-tool=zoomIn]');
+  await until(() => Math.round(site.getZoomFactor() * 100) === 110);
+  await press('[data-tool=zoomReset]');
+  await until(() => Math.round(site.getZoomFactor() * 100) === 100);
+  await press('[data-tool=translate]');
+  await until(
+    () =>
+      panel()?.getURL().includes('panel=translate') &&
+      panelJs("!!document.querySelector('#panel')?.open"),
+  );
+  await dismiss();
+  const saved = path.join(app.getPath('userData'), 'page.mhtml');
+  const originalDialog = dialog.showSaveDialog;
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: saved });
+  await open('settings');
+  await press('#tools');
+  await press('[data-tool=save]');
+  await until(() => fs.existsSync(saved) && fs.readFileSync(saved, 'utf8').includes('Test site'));
+  dialog.showSaveDialog = originalDialog;
+  const originalPrint = site.print;
+  let printed = false;
+  site.print = (options) => {
+    printed = options.silent === false;
+  };
+  await open('settings');
+  await press('#tools');
+  await press('[data-tool=print]');
+  await until(() => printed);
+  site.print = originalPrint;
   await open('settings');
   assert.equal(children()[0].webContents, site);
   await press('#custom');
@@ -183,7 +245,7 @@ async function run() {
   await until(() => panelJs("!document.querySelector('.transfer')"));
   assert.ok(fs.existsSync(target));
   await panelJs("document.querySelector('#dismiss').click()");
-  await until(() => BrowserWindow.getAllWindows()[0].contentView.children.length === 1);
+  await until(() => firstWindow.contentView.children.length === 1);
   assert.equal(children()[0].webContents, site);
   assert.equal(await site.executeJavaScript('scrollY'), 500);
   await click('#star');
@@ -218,6 +280,12 @@ async function run() {
   await firstPrivate.executeJavaScript(
     "localStorage.setItem('test','private');document.cookie='test=private'",
   );
+  await open('settings');
+  await press('#passwords');
+  assert.ok(
+    await panelJs("document.querySelector('#passwordStatus').textContent.includes('инкогнито')"),
+  );
+  await dismiss();
   const firstSession = firstPrivate.session;
   const privateTarget = path.join(app.getPath('userData'), 'private-download.txt');
   firstSession.once('will-download', (_, item) => item.setSavePath(privateTarget));
@@ -234,7 +302,9 @@ async function run() {
   await dismiss();
   const nextPrivate = await openPrivate();
   assert.notEqual(nextPrivate.session, firstSession);
-  await closePrivate();
+  await click('#private');
+  await until(() => panel() === site);
+  await until(() => js("document.querySelector('#privateNotice').hidden"));
   await open('history');
   await until(() => panelJs("!!document.querySelector('#items .entry')"));
   const history = await panelJs("document.querySelector('#items').textContent");
@@ -248,9 +318,91 @@ async function run() {
   await press('#items .entry button:last-child');
   await until(() => js("document.querySelector('#star').getAttribute('aria-pressed')==='false'"));
   await dismiss();
+  for (const name of ['window', 'privateWindow']) {
+    await open('settings');
+    await press('#windows');
+    await press('[data-tool=' + name + ']');
+    await until(() => BrowserWindow.getAllWindows().length === 2);
+    const second = BrowserWindow.getAllWindows().find((w) => w !== firstWindow);
+    const other = (code) => second.webContents.executeJavaScript(code);
+    await until(() => other("!!document.querySelector('.tab.active')"));
+    assert.equal(
+      await other("!document.querySelector('#privateNotice').hidden"),
+      name === 'privateWindow',
+    );
+    await other("document.querySelector('#new').click()");
+    await until(() => other("document.querySelectorAll('.tab').length===2"));
+    assert.equal(
+      await other("!document.querySelector('#privateNotice').hidden"),
+      name === 'privateWindow',
+    );
+    assert.equal(panel(), site);
+    if (name === 'privateWindow') {
+      await click('#private');
+      await until(() => js("!document.querySelector('#privateNotice').hidden"));
+      await other("document.querySelector('.tab.active button:last-child').click()");
+      await until(() => other("document.querySelectorAll('.tab').length===1"));
+      await other("document.querySelector('#private').click()");
+    } else second.close();
+    await until(() => BrowserWindow.getAllWindows().length === 1);
+    if (name === 'privateWindow') {
+      await until(() => js("document.querySelector('#privateNotice').hidden"));
+      await click('.tab:last-child button:last-child');
+      await until(() => js("document.querySelectorAll('.tab').length===2"));
+    }
+    assert.equal(panel(), site);
+  }
+  await open('settings');
+  await press('#windows');
+  await press('[data-tool=new]');
+  await until(() => js("document.querySelectorAll('.tab').length===3"));
+  await until(() => children().length === 0);
+
+  const web = session.fromPartition('persist:kivox-web');
+  const fixture = 'https://account.example.test/';
+  web.protocol.handle(
+    'https',
+    () =>
+      new Response('<form><input id="login"><input type=password id="pwd"></form>', {
+        headers: { 'content-type': 'text/html' },
+      }),
+  );
+  await js(
+    "document.querySelector('#url').value=" +
+      JSON.stringify(fixture) +
+      ";document.querySelector('#urlform').requestSubmit()",
+  );
+  await until(() => panel()?.getURL() === fixture && !panel().isLoading());
+  const account = panel();
+  await account.executeJavaScript(
+    "document.querySelector('#login').value='example';document.querySelector('#pwd').focus()",
+  );
+  account.focus();
+  account.insertText('demo-password');
+  await until(() => js("!document.querySelector('#offer').hidden"));
+  await click('#showOffer');
+  await until(
+    () =>
+      panel()?.getURL().includes('panel=passwords') &&
+      panelJs("document.querySelector('#savePassword')?.hidden===false"),
+  );
+  await press('#savePassword');
+  await until(() => panel() === account);
+  await account.executeJavaScript("document.querySelector('form').reset()");
+  await open('settings');
+  await press('#passwords');
+  await until(() => panelJs("!!document.querySelector('#accounts .action')"));
+  await press('#accounts .action');
+  await until(() => panel() === account);
+  assert.ok(
+    await account.executeJavaScript(
+      "document.querySelector('#login').value==='example'&&document.querySelector('#pwd').value==='demo-password'",
+    ),
+  );
+  web.protocol.unhandle('https');
   server.close();
   console.log(
-    'PASS: themes, clock, shortcuts, tabs, isolated navigation, settings, history, bookmarks, private sessions and downloads',
+    'PASS: windows, private tabs, tools, password prompts, clock, shortcuts, tabs, isolated navigation, settings, history, bookmarks, private sessions and downloads',
   );
 }
 run()

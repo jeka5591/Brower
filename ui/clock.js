@@ -1,4 +1,4 @@
-// A 312 x 112 grid with equal-width digit cells and one shared baseline.
+// A padded 320 x 116 grid with equal-width digit cells and one shared baseline.
 // The paths are stroke centre lines; the outer silhouette stays vector-sharp.
 const outlines = [
   'M32 12C16 12 9 23 9 42V70C9 89 16 100 32 100S55 89 55 70V42C55 23 48 12 32 12Z',
@@ -33,8 +33,8 @@ const bars = {
   f: 'M9 21V45',
   g: 'M19 56H45',
 };
-const vectorWidth = 312,
-  vectorHeight = 112;
+const vectorWidth = 320,
+  vectorHeight = 116;
 function clockShape(digits, face, ratio) {
   const weight = { classic: 15, fine: 7, digital: 10 }[face];
   const paths = [];
@@ -51,15 +51,26 @@ function clockShape(digits, face, ratio) {
   const dots = [36, 76]
     .map((y) => '<ellipse cx="156" cy="' + y + '" rx="' + rx + '" ry="' + rx * ratio + '"/>')
     .join('');
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="1248" height="448" viewBox="0 0 312 112" preserveAspectRatio="none"><g fill="none" stroke="black" stroke-width="' +
-    weight +
-    '" stroke-linecap="round" stroke-linejoin="round">' +
-    paths.join('') +
-    '</g>' +
-    dots +
-    '</svg>';
-  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+  const shape = `<g transform="translate(4 2)"><g fill="none" stroke="white" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${paths.join('')}</g>${dots}</g>`;
+  const image = (contents) =>
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="348" viewBox="0 0 320 116" preserveAspectRatio="none">${contents}</svg>`,
+    );
+  // Edge lighting stays in SVG at the output resolution. The refraction
+  // texture below never determines the outline or clips the strokes.
+  const blur = weight * 0.11;
+  const highlights = `<filter id="rim" filterUnits="userSpaceOnUse" x="0" y="0" width="320" height="116" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="soft"/>
+    <feOffset in="soft" dx="${blur * 0.48}" dy="${blur * 0.85}" result="down"/>
+    <feOffset in="soft" dx="-${blur * 0.5}" dy="-${blur * 0.9}" result="up"/>
+    <feComposite in="SourceAlpha" in2="down" operator="out" result="top"/>
+    <feComposite in="SourceAlpha" in2="up" operator="out" result="bottom"/>
+    <feComposite in="top" in2="bottom" operator="arithmetic" k2="1.22" k3=".68" result="light"/>
+    <feFlood flood-color="white"/>
+    <feComposite in2="light" operator="in"/>
+  </filter><g filter="url(#rim)">${shape}</g>`;
+  return { mask: image(shape), shine: image(highlights) };
 }
 
 // Build a continuous height field from the alpha mask. Three separable box
@@ -93,33 +104,16 @@ function glassMaps(image, face) {
   for (let i = 0; i < field.length; i++) field[i] = pixels[4 * i + 3] / 255;
   const radius = face === 'fine' ? 5 : face === 'digital' ? 7 : 9;
   smooth(field, width, height, radius);
-  const lens = ctx.createImageData(width, height),
-    shine = ctx.createImageData(width, height);
+  const lens = ctx.createImageData(width, height);
   for (let i = 0; i < field.length; i++) {
-    const dx = ((field[i + 1] || 0) - (field[i - 1] || 0)) * radius;
-    const dy = ((field[i + width] || 0) - (field[i - width] || 0)) * radius;
-    const k = 4 * i;
-    lens.data[k] = 128 + dx * 145;
-    lens.data[k + 1] = 128 + dy * 145;
-    lens.data[k + 3] = 255;
-    const normal = dx * 0.47 + dy * 0.88;
-    // A thin Fresnel rim and a second, inverted reflection on the far
-    // side give the curved glass depth even on a solid wallpaper.
-    const depth = field[i] - 0.5;
-    const facing = normal / Math.max(0.06, Math.hypot(dx, dy));
-    const edge = Math.max(0, 1 - Math.abs(depth - 0.018) * 9);
-    const gleam = Math.max(0, 1 - Math.abs(depth - 0.105) * 7);
-    const inner = Math.max(0, 1 - Math.abs(depth - 0.215) * 5.5);
-    const light =
-      225 * edge + gleam * (60 + 150 * Math.max(0, facing)) + inner * 155 * Math.max(0, -facing);
-    const shade = 115 * inner * Math.max(0, facing) + gleam * 133 * Math.max(0, -facing);
-    shine.data[k] = shine.data[k + 1] = shine.data[k + 2] = light > shade ? 255 : 12;
-    shine.data[k + 3] = Math.min(255, Math.abs(light - shade));
+    const dx = i % width === 0 || i % width === width - 1 ? 0 : field[i + 1] - field[i - 1];
+    const dy = (field[i + width] || 0) - (field[i - width] || 0);
+    lens.data[4 * i] = 128 + dx * radius * 110;
+    lens.data[4 * i + 1] = 128 + dy * radius * 110;
+    lens.data[4 * i + 3] = 255;
   }
   ctx.putImageData(lens, 0, 0);
   $('#timeMap').setAttribute('href', canvas.toDataURL());
-  ctx.putImageData(shine, 0, 0);
-  return canvas.toDataURL();
 }
 
 let clockNode,
@@ -133,17 +127,20 @@ async function renderTime() {
   if (!clockNode || !clockNode.clientWidth || !clockNode.clientHeight) return;
   const now = new Date();
   const digits = now.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const ratio = (clockNode.clientWidth * vectorHeight) / (clockNode.clientHeight * vectorWidth);
+  const { width, height } = clockNode.getBoundingClientRect();
+  const ratio = (width * vectorHeight) / (height * vectorWidth);
   const key = digits + prefs.face + prefs.icy + ratio.toFixed(3);
   if (renderKey === key) return;
   renderKey = key;
-  const source = clockShape(digits, prefs.face, ratio);
-  const img = new Image();
+  const { mask: source, shine } = clockShape(digits, prefs.face, ratio);
+  const img = new Image(),
+    rim = new Image();
   img.src = source;
-  await img.decode();
+  rim.src = shine;
+  await Promise.all([img.decode(), rim.decode()]);
   if (renderKey !== key) return;
   if (prefs.icy) {
-    const shine = glassMaps(img, prefs.face);
+    glassMaps(img, prefs.face);
     clockNode.style.setProperty('--shine-map', 'url("' + shine + '")');
   }
   clockNode.style.setProperty('--digits', 'url("' + source + '")');

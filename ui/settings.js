@@ -10,7 +10,6 @@ function settings() {
     clock = prefs.clock,
     ranges = {};
   const selectors = {
-    '#themes': 'theme',
     '#walls': 'wall',
     '#logos': 'icon',
     '#surfaces': 'glass',
@@ -20,7 +19,6 @@ function settings() {
     api.action('appearance', prefs);
   }
   function redraw() {
-    document.body.dataset.theme = prefs.theme;
     preview.dataset.wall = prefs.wall;
     for (const [selector, key] of Object.entries(selectors)) {
       for (const button of $(selector).children)
@@ -60,11 +58,21 @@ function settings() {
         commit();
       };
   }
-  $('#custom').onclick = () => {
-    const group = $('#customize');
-    group.hidden = !group.hidden;
-    $('#custom').setAttribute('aria-expanded', !group.hidden);
-  };
+  for (const toggle of document.querySelectorAll('.sectionToggle')) {
+    toggle.onclick = () => {
+      const expand = toggle.getAttribute('aria-expanded') !== 'true';
+      for (const item of document.querySelectorAll('.sectionToggle')) {
+        const open = expand && item === toggle;
+        item.setAttribute('aria-expanded', open);
+        document.getElementById(item.getAttribute('aria-controls')).hidden = !open;
+      }
+      if (expand && toggle.id === 'passwords') showPasswords();
+      panel.scrollTop = 0;
+    };
+  }
+  for (const button of document.querySelectorAll('[data-tool]')) {
+    button.onclick = () => api.action('tool', button.dataset.tool);
+  }
   function sizePreview() {
     preview.style.aspectRatio = innerWidth + '/' + Math.max(1, innerHeight - 94);
   }
@@ -128,4 +136,125 @@ function settings() {
 
   startClock($('#sample'));
   redraw();
+}
+function updateTools(state) {
+  $('#needPage').hidden = !!state.page;
+  for (const button of document.querySelectorAll('[data-tool]')) {
+    const name = button.dataset.tool;
+    if (name === 'new' && state.privateWindow)
+      button.querySelector('span').textContent = 'Создать приватную вкладку';
+    if (name === 'zoomReset') button.textContent = state.zoom + '%';
+    if (['save', 'print', 'zoomIn', 'zoomReset', 'zoomOut'].includes(name)) {
+      button.disabled =
+        !state.page ||
+        (name === 'zoomIn' && state.zoom >= 500) ||
+        (name === 'zoomOut' && state.zoom <= 25);
+    }
+  }
+}
+async function showPasswords(command = 'list', id) {
+  const status = $('#passwordStatus'),
+    accounts = $('#accounts'),
+    save = $('#savePassword');
+  const toggle = $('#enablePasswords');
+  if (panelState.privateTab) {
+    $('#offerSwitch').hidden = true;
+    status.textContent = 'Пароли недоступны в режиме инкогнито.';
+    return;
+  }
+  if ($('#vault').getAttribute('aria-busy') === 'true') return;
+  $('#vault').setAttribute('aria-busy', 'true');
+  let result;
+  try {
+    result = await api.passwords(command, id);
+  } catch {
+    result = { error: 'Не удалось открыть хранилище.' };
+  }
+  $('#vault').removeAttribute('aria-busy');
+  if (result.error) {
+    status.textContent = result.error;
+    return;
+  }
+  if (result.filled) {
+    panel.close();
+    return;
+  }
+  if (command === 'save' && kind === 'passwords') {
+    panel.close();
+    return;
+  }
+  accounts.replaceChildren();
+  toggle.checked = result.enabled;
+  toggle.disabled = false;
+  toggle.onchange = () => showPasswords('toggle', toggle.checked);
+  save.hidden = !result.available || !result.offer || !result.enabled;
+  save.onclick = () => showPasswords('save');
+  if (!result.available) {
+    status.textContent =
+      'Системное хранилище недоступно. Разблокируйте связку ключей для сохранения паролей.';
+    return;
+  }
+  status.textContent = !save.hidden
+    ? 'Сохранить данные входа для ' +
+      result.origin +
+      ' на этом устройстве? При совпадении логина пароль обновится.'
+    : result.entries.length
+      ? 'Чтобы заполнить форму, откройте страницу входа на сохранённом сайте и нажмите «Заполнить».'
+      : 'Сохранённых паролей пока нет.';
+  for (const entry of result.entries) {
+    const row = document.createElement('div'),
+      label = document.createElement('span'),
+      name = document.createElement('strong'),
+      site = document.createElement('small');
+    row.className = 'row entry';
+    label.className = 'summary';
+    name.textContent = entry.unreadable ? 'Не удалось расшифровать запись' : entry.username;
+    site.textContent = entry.origin || '';
+    label.append(name, site);
+    row.append(label);
+    if (entry.origin && entry.origin === result.origin) {
+      const fill = document.createElement('button');
+      fill.className = 'action';
+      fill.textContent = 'Заполнить';
+      fill.onclick = () => showPasswords('fill', entry.id);
+      row.append(fill);
+    }
+    const remove = iconButton('trash-2', 'Удалить пароль', () => {
+      if (window.confirm('Удалить сохранённый пароль?')) showPasswords('remove', entry.id);
+    });
+    row.append(remove);
+    accounts.append(row);
+  }
+}
+function translator(page) {
+  const field = $('#translationText'),
+    start = $('#startTranslation'),
+    urlLabel = $('#sourceURL');
+  let url = '';
+  try {
+    const source = new URL(page);
+    if (!source.username && !source.password && ['http:', 'https:'].includes(source.protocol)) {
+      source.hash = '';
+      url = source.href;
+    }
+  } catch {}
+  function update() {
+    const text = field.value.trim();
+    urlLabel.hidden = !url || !!text;
+    urlLabel.textContent = url;
+    start.textContent = text || !url ? 'Перевести текст' : 'Перевести страницу';
+    start.disabled = !text && !url;
+    $('#translationHint').textContent =
+      (text || !url ? 'Текст' : 'Адрес страницы') +
+      ' будет отправлен в Google Переводчик после нажатия кнопки. Перевод откроется в новой вкладке.';
+  }
+  start.onclick = () =>
+    api.action('translate', { lang: $('#targetLang').value, text: field.value, page });
+  api.onTranslationChanged(() => {
+    $('#translationHint').textContent = 'Страница изменилась. Откройте переводчик заново.';
+    start.disabled = true;
+  });
+  field.oninput = update;
+  update();
+  field.focus();
 }

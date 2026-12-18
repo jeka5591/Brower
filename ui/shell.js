@@ -2,29 +2,22 @@ function showEngines(show) {
   $('#engines').hidden = !show;
   $('#engine').setAttribute('aria-expanded', show);
 }
-function engineIcon(engine) {
-  return icon(engine === 'Яндекс' ? 'yandex' : 'google');
-}
 function updateEngine() {
-  $('#engine').replaceChildren(engineIcon(prefs.engine), icon('chevron-down'));
-  $('#engine').setAttribute('aria-label', prefs.engine + ' · Выбрать поисковую систему');
-  $('#engines').replaceChildren();
-  for (const engine of engines) {
-    const button = document.createElement('button');
-    button.append(engineIcon(engine), engine);
-    if (engine === prefs.engine) button.append(icon('check'));
-    button.onclick = () => {
-      prefs.engine = engine;
-      savePrefs();
-      api.action('appearance', prefs);
-      updateEngine();
-      showEngines(false);
-      $('#query').focus();
-    };
-    $('#engines').append(button);
+  for (const button of [$('#engine'), $('#urlEngine')]) {
+    button.replaceChildren(engineIcon(prefs.engine), icon('chevron-down'));
+    button.setAttribute('aria-label', prefs.engine + ' · Выбрать поисковую систему');
   }
+  engineMenu($('#engines'), (engine) => {
+    api.action('engine', engine);
+    showEngines(false);
+    $('#query').focus();
+  });
 }
 updateEngine();
+$('#urlEngine').onclick = () => api.action('panel', 'engines');
+$('#translate').onclick = () => api.action('panel', 'translate');
+$('#showOffer').onclick = () => api.action('panel', 'passwords');
+$('#dismissOffer').onclick = () => api.action('dismissOffer');
 $('#engine').onclick = () => showEngines($('#engines').hidden);
 document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#engines,#engine')) showEngines(false);
@@ -71,6 +64,15 @@ api.onTabs((tabs) => {
   star.setAttribute('aria-pressed', active.bookmarked);
   star.title = active.bookmarked ? 'Удалить из закладок' : 'Добавить в закладки';
   star.setAttribute('aria-label', star.title);
+  $('#offer').hidden = !active.offer || active.private;
+  const mask = $('#private');
+  mask.title = active.private
+    ? 'Закрыть приватную вкладку и выйти из инкогнито'
+    : 'Новая вкладка инкогнито';
+  mask.setAttribute('aria-label', mask.title);
+  mask.setAttribute('aria-pressed', active.private);
+  $('#new').title = active.privateWindow ? 'Новая приватная вкладка' : 'Новая вкладка';
+  $('#new').setAttribute('aria-label', $('#new').title);
   $('#privateNotice').hidden = !active.private;
   $('#private').classList.toggle('selected', active.private);
   if (activeTab !== active.id) {

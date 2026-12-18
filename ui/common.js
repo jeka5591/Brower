@@ -40,8 +40,7 @@ function savePrefs() {
 const logos = { icon: 'Оригинал', prism: 'Призма', orbit: 'Орбита', ice: 'Лёд' };
 const initialClock = { width: 30, height: 14, left: 50, top: 29 };
 const walls = { coil: 'Кольца', halo: 'Сферы', grid: 'Квадраты', fade: 'Градиент', black: 'Чёрный фон' };
-if (!['black', 'white'].includes(prefs.theme))
-  prefs.theme = prefs.theme === 'Светлое' ? 'white' : 'black';
+delete prefs.theme;
 if (!Object.hasOwn(walls, prefs.wall)) prefs.wall = 'coil';
 if (!Object.hasOwn(logos, prefs.icon)) prefs.icon = 'icon';
 if (!['liquid', 'matte'].includes(prefs.glass)) prefs.glass = 'liquid';
@@ -59,4 +58,18 @@ function positionClock(node) {
     top: ((100 - height) * top) / 100 + '%',
   });
   node.classList.toggle('icy', prefs.icy);
+}
+function engineIcon(engine) {
+  return icon(engine === 'Яндекс' ? 'yandex' : 'google');
+}
+function engineMenu(list, select) {
+  list.replaceChildren();
+  for (const engine of engines) {
+    const button = document.createElement('button');
+    button.append(engineIcon(engine), engine);
+    button.setAttribute('aria-pressed', engine === prefs.engine);
+    if (engine === prefs.engine) button.append(icon('check'));
+    button.onclick = () => select(engine);
+    list.append(button);
+  }
 }

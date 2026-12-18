@@ -76,12 +76,22 @@ function editLink(index) {
 $('#name').oninput = displayLogo;
 $('#quit').onclick = () => shortcut.close();
 $('#upload').onclick = () => $('#logo').click();
+function applyLogo() {
+  displayLogo();
+  if (editing < 0) {
+    if (logo && $('#site').value.trim()) saveLink(false);
+    return;
+  }
+  const next = links.slice();
+  next[editing] = { ...links[editing], logo };
+  if (storeLinks(next, false)) $('#warning').textContent = 'Логотип сохранён';
+}
 $('#clearLogo').onclick = () => {
   fileVersion++;
   logo = '';
   $('#logo').value = '';
   $('#save').disabled = false;
-  displayLogo();
+  applyLogo();
 };
 $('#logo').onchange = async (e) => {
   const file = e.target.files[0];
@@ -101,14 +111,14 @@ $('#logo').onchange = async (e) => {
     bitmap.close();
     if (token !== fileVersion) return;
     logo = canvas.toDataURL('image/webp', 0.94);
-    displayLogo();
+    applyLogo();
   } catch {
     if (token === fileVersion) $('#warning').textContent = 'Выберите изображение размером до 8 МБ.';
   } finally {
     if (token === fileVersion) $('#save').disabled = false;
   }
 };
-function storeLinks(next) {
+function storeLinks(next, close = true) {
   try {
     localStorage.setItem('kivox.links', JSON.stringify(next));
   } catch {
@@ -117,11 +127,27 @@ function storeLinks(next) {
   }
   links.splice(0, links.length, ...next);
   drawLinks();
-  shortcut.close();
+  if (close) shortcut.close();
+  return true;
 }
-$('#remove').onclick = () => storeLinks(links.filter((_, index) => index !== editing));
+$('#remove').onclick = () => {
+  fileVersion++;
+  storeLinks(links.filter((_, index) => index !== editing));
+};
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'kivox.links') return;
+  if (shortcut.open) {
+    fileVersion++;
+    shortcut.close();
+  }
+  links.splice(0, links.length, ...stored('kivox.links', []));
+  drawLinks();
+});
 editor.onsubmit = (e) => {
   e.preventDefault();
+  saveLink(true);
+};
+function saveLink(close) {
   const raw = $('#site').value.trim();
   let url;
   try {
@@ -140,6 +166,11 @@ editor.onsubmit = (e) => {
     logo,
     brand,
   };
-  storeLinks(next);
-};
+  if (storeLinks(next, close) && !close) {
+    editing = next.length - 1;
+    $('#remove').hidden = false;
+    $('#editor h2').textContent = 'Изменить ярлык';
+    $('#warning').textContent = 'Ярлык сохранён';
+  }
+}
 drawLinks();

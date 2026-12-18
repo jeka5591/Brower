@@ -17,6 +17,9 @@ async function build() {
     'library.js',
     'updates.js',
     'preload.js',
+    'passwords.js',
+    'login-preload.js',
+    'page-tools.js',
     'ui',
     'assets',
   ]) {

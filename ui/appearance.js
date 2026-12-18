@@ -1,7 +1,5 @@
 function appearance() {
-  const wasWall = $('main').dataset.wall,
-    wasTheme = document.body.dataset.theme;
-  document.body.dataset.theme = prefs.theme;
+  const wasWall = $('main').dataset.wall;
   document.body.classList.toggle('matte', prefs.glass === 'matte');
   $('main').dataset.wall = prefs.wall;
   const iconURL = '../assets/' + prefs.icon + '.png';
@@ -12,15 +10,13 @@ function appearance() {
   positionClock($('#clock'));
   const top = ((100 - prefs.clock.height) * prefs.clock.top) / 100;
   $('#date').hidden = top < 48 && top + prefs.clock.height > 41;
-  if (
-    wasWall &&
-    (wasWall !== prefs.wall || wasTheme !== prefs.theme) &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
+  if (wasWall && wasWall !== prefs.wall && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     $('main').animate([{ opacity: 0.68 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
 }
 api.onAppearance((data) => {
+  const engine = prefs.engine;
   Object.assign(prefs, data);
+  if (engine !== prefs.engine) updateEngine();
   savePrefs();
   appearance();
   scheduleClock();

@@ -1,19 +1,31 @@
 const panel = $('#panel');
 const kind = new URLSearchParams(location.search).get('panel');
 const titles = {
+  engines: 'Поисковая система',
+  translate: 'Переводчик',
+  passwords: 'Пароли',
   settings: 'Настройки',
   history: 'История',
   bookmarks: 'Закладки',
   downloads: 'Загрузки',
 };
 const section = {
+  engines: '#topEngines',
+  translate: '#translator',
+  passwords: '#vault',
   settings: '#settingsPage',
   history: '#library',
   bookmarks: '#library',
   downloads: '#transfers',
 };
-document.body.dataset.theme =
-  new URLSearchParams(location.search).get('theme') === 'light' ? 'white' : 'black';
+document.body.dataset.panel = kind;
+if (kind === 'passwords') {
+  panel.append($('#vault'));
+  $('#offerSwitch').hidden = true;
+}
+if (kind === 'engines') {
+  panel.classList.add('glass');
+}
 $('#heading').textContent = titles[kind];
 $(section[kind]).hidden = false;
 $('#dismiss').onclick = () => panel.close();
@@ -31,9 +43,24 @@ panel.onclick = (event) => {
 };
 panel.showModal();
 
-let initialized = false;
+let initialized = false,
+  panelState;
 api.onPanel((state) => {
-  if (kind !== 'settings') return;
+  panelState = state;
+  document.body.classList.toggle('matte', state.appearance?.glass === 'matte');
+  if (kind !== 'settings') {
+    if (initialized) return;
+    initialized = true;
+    Object.assign(prefs, state.appearance);
+    if (kind === 'engines') {
+      engineMenu($('#topEngines'), (engine) => api.action('engine', engine));
+      $('#topEngines button[aria-pressed=true]').focus({ focusVisible: false });
+    }
+    if (kind === 'translate') translator(state.page);
+    if (kind === 'passwords') showPasswords();
+    return;
+  }
+  updateTools(state);
   if (!initialized) {
     initialized = true;
     Object.assign(prefs, state.appearance);

@@ -5,7 +5,8 @@
 <title>Kivox</title><link rel="icon" href="../assets/icon.png"><link rel="stylesheet" href="style.css">
 </head><body data-theme="black">
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<defs>
+<defs><symbol id="icon-languages" viewBox="0 0 24 24"><path d="M3 5h12M9 3v2M5 8c1.8 3.4 4.1 5.7 7 7M13 5c-1.6 6.8-6 10-10 12m9 4 5-12 5 12m-8-4h6"/></symbol>
+<symbol id="icon-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></symbol>
 <symbol id="icon-venetian-mask" viewBox="0 0 24 24">
   <path d="M18 11c-1.5 0-2.5.5-3 2" />
   <path d="M4 6a2 2 0 0 0-2 2v4a5 5 0 0 0 5 5 8 8 0 0 1 5 2 8 8 0 0 1 5-2 5 5 0 0 0 5-5V8a2 2 0 0 0-2-2h-3a8 8 0 0 0-5 2 8 8 0 0 0-5-2z" />
@@ -180,7 +181,8 @@
 <nav>
 <button id="back" data-icon="arrow-left" title="Назад"></button><button id="forward" data-icon="arrow-right" title="Вперёд"></button>
 <button id="reload" data-icon="rotate-cw" title="Обновить"></button><button id="home" data-icon="house" title="Стартовая страница"></button>
-<form id="urlform"><i data-icon="search"></i><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"><button type="button" id="star" data-icon="star" title="Добавить в закладки" disabled></button></form>
+<form id="urlform"><button type="button" id="urlEngine" aria-haspopup="dialog" title="Выбрать поисковую систему"></button><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"><span id="offer" hidden><button type="button" id="showOffer" title="Сохранить пароль?"><i data-icon="key"></i><span>Сохранить пароль?</span></button><button type="button" id="dismissOffer" data-icon="x" title="Не сейчас"></button></span><button type="button" id="star" data-icon="star" title="Добавить в закладки" disabled></button></form>
+ <button id="translate" data-icon="languages" title="Переводчик"></button>
  <button id="private" data-icon="venetian-mask" title="Новая вкладка инкогнито"></button>
  <button id="history" data-icon="history" title="История"></button>
  <button id="bookmarks" data-icon="book-marked" title="Закладки"></button>
@@ -196,7 +198,7 @@
 <button id="submit" data-icon="arrow-right" title="Найти"></button>
 </form>
 <div id="searchAlert" role="alert" hidden><i data-icon="circle-alert"></i>Заполните это поле</div>
- <div id="engines" class="popup" hidden></div>
+ <div id="engines" class="popup glass engineList" hidden></div>
 <div id="shortcuts"></div>
 </section>
 </main>
