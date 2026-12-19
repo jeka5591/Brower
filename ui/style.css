@@ -1584,3 +1584,46 @@ body:not(.matte)[data-panel='engines'] #panel {
   margin-top: 6px;
   color: var(--muted);
 }
+#httpWarning {
+  color: #ffca88;
+  font-size: 11px;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+#settingsPage .sectionToggle {
+  height: 50px;
+  padding: 0 15px 0 9px;
+  font-weight: 600;
+  border-radius: 16px;
+  border: 1px solid #ffffff0d;
+  background: linear-gradient(110deg, #ffffff0e, #ffffff06);
+  transition: background-color .18s, border-color .18s;
+  scroll-margin-top: 68px;
+}
+#settingsPage .sectionToggle > i:first-child {
+  width: 31px;
+  height: 31px;
+  border-radius: 11px;
+  background: #ffffff10;
+  box-shadow: inset 0 1px #ffffff12;
+}
+#settingsPage .sectionToggle:hover {
+  background-color: #ffffff0c;
+}
+#settingsPage .sectionToggle[aria-expanded=true] {
+  border-color: #ffffff30;
+  background-color: #ffffff0e;
+}
+#settingsPage .sectionToggle[aria-expanded=true] > i:first-child {
+  color: #171719;
+  background: #eee;
+}
+.releaseNotes ul {
+  margin: 8px 0 15px;
+  padding-left: 18px;
+  color: #cccdd2;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.releaseNotes li + li { margin-top: 6px; }
+.releaseNotes ul:last-child { margin-bottom: 0; }

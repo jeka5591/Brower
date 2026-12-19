@@ -60,6 +60,7 @@ api.onTabs((tabs) => {
   if (!active) return;
   if (document.activeElement !== $('#url') || activeTab !== active.id) $('#url').value = active.url;
   const star = $('#star');
+  $('#httpWarning').hidden = !active.url?.startsWith('http:') || !!active.error;
   star.disabled = !active.url || !!active.error;
   star.setAttribute('aria-pressed', active.bookmarked);
   star.ariaLabel = active.bookmarked ? 'Удалить из закладок' : 'Добавить в закладки';

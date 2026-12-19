@@ -152,6 +152,10 @@ async function run() {
       res.setHeader('Content-Type', 'image/png');
       return res.end(Buffer.from(png, 'base64'));
     }
+    if (req.url === '/warning') {
+      res.setHeader('Content-Disposition', 'attachment; filename=sample.cmd');
+      return res.end('test');
+    }
     if (req.url === '/download') {
       res.setHeader('Content-Disposition', 'attachment; filename=test.txt');
       res.end('Kivox test');
@@ -179,6 +183,27 @@ async function run() {
   await until(() => js("!document.querySelector('#back').disabled"));
   await js("document.querySelector('#back').click()");
   await until(() => !!guest());
+  await until(() => js("!document.querySelector('#httpWarning').hidden"));
+  const originalWarningDialog = dialog.showMessageBoxSync;
+  let warning;
+  dialog.showMessageBoxSync = (options) => {
+    warning = options;
+    return 0;
+  };
+  try {
+    await until(() => !guest().isLoading());
+    await guest().executeJavaScript(`(() => {
+      const link = document.createElement('a');
+      link.href = '/warning';
+      link.download = 'sample.cmd';
+      link.click();
+    })()`, true);
+    await until(() => warning);
+    assert.equal(warning.defaultId, 0);
+    assert.match(warning.detail, /sample\.cmd/);
+  } finally {
+    dialog.showMessageBoxSync = originalWarningDialog;
+  }
   const target = path.join(app.getPath('userData'), 'test.txt');
   session
     .fromPartition('persist:kivox-web')
@@ -275,6 +300,8 @@ async function run() {
   );
   await open('settings');
   await press('#updates');
+  assert.equal(await panelJs("$('#changesTitle').textContent"), 'Что нового в ' + require('../release.json').version);
+  assert.ok(await panelJs("$('#plans li') !== null"));
   await panelJs("renderStorage({bytes:1048576, previous:{version:'0.5.1', bytes:2097152}})");
   assert.ok(
     await panelJs("!$('#cleanVersions').disabled && $('#oldSize').textContent.includes('1 МБ')"),

@@ -65,6 +65,16 @@ api.onPanel((state) => {
     initialized = true;
     Object.assign(prefs, state.appearance);
     settings();
+    const release = state.release;
+    $('#changesTitle').textContent = 'Что нового в ' + release.version;
+    $('#plansTitle').textContent = 'В планах на ' + release.next;
+    for (const key of ['changes', 'plans']) {
+      for (const text of release[key]) {
+        const li = document.createElement('li');
+        li.textContent = text;
+        $('#' + key).append(li);
+      }
+    }
     if (state.openUpdates) $('#updates').click();
   }
   renderUpdate(state);

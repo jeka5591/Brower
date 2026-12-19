@@ -65,7 +65,7 @@ function settings() {
       panel.scrollTop = 0;
       if (expand && toggle.id === 'updates') {
         api.action('measureVersions');
-        $('#updatesBody').scrollIntoView({ block: 'nearest' });
+        toggle.scrollIntoView({ block: 'start' });
       }
     };
   }

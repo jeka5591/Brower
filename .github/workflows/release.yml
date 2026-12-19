@@ -8,11 +8,13 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          node tools/notes.cjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Kivox $GITHUB_REF_NAME" --notes "Распакуйте архив для своей системы и запустите Kivox. Сборки добавляются по мере готовности."
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Kivox $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
   package:
     needs: release
     strategy:

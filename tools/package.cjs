@@ -23,6 +23,7 @@ async function build() {
     'translation.js',
     'site-content.js',
     'languages.json',
+    'release.json',
     'ui',
     'assets',
   ]) {

@@ -1,6 +1,7 @@
 const {
   app,
   BrowserWindow,
+  dialog,
   WebContentsView,
   safeStorage,
   session,
@@ -13,7 +14,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { Library } = require('./library');
 const { Updater } = require('./updates');
-const { destination, webURL } = require('./navigation');
+const release = require('./release.json');
+const { destination, webURL, riskyDownload } = require('./navigation');
 
 const BAR = 94;
 const APP_ID = 'dev.kivox.browser';
@@ -70,8 +72,27 @@ function sendDownloads() {
   downloadTimer = null;
   broadcast('refreshDownloads');
 }
-function trackDownload(_event, item) {
-  const info = { id: ++downloadId, name: item.getFilename(), state: 'progressing' };
+function trackDownload(event, item) {
+  const filename = item.getFilename();
+  if (riskyDownload(filename, item.getMimeType())) {
+    const display = filename.replace(/[\p{Cc}\p{Cf}]/gu, '');
+    const host = URL.parse(item.getURL())?.hostname || 'Источник неизвестен';
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'Kivox · Загрузки',
+      message: 'Скачать потенциально опасный файл?',
+      detail: host + '\n' + display + '\n\nФайл может запускать код или изменять систему. Скачивайте его только из проверенного источника.',
+      buttons: ['Отмена', 'Скачать'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (choice !== 1) {
+      event.preventDefault();
+      return;
+    }
+  }
+  const info = { id: ++downloadId, name: filename, state: 'progressing' };
   const entry = { info, item, private: this === privateSession };
   downloads.set(info.id, entry);
   function update(_event, state) {
@@ -168,6 +189,7 @@ function endPrivateSession() {
 function configureSession(sites) {
   sites.on('will-download', trackDownload);
   sites.setPermissionRequestHandler((_wc, _p, reply) => reply(false));
+  sites.setDevicePermissionHandler(() => false);
   sites.setPermissionCheckHandler(() => false);
   return sites;
 }
@@ -388,7 +410,8 @@ function launch(privateWindow = false) {
     layer.webContents.send('panel', {
       name: panelName,
       openUpdates: layer.openUpdates,
-      version: app.getVersion(),
+      version: app.isPackaged ? app.getVersion() : release.version,
+      release,
       appearance,
       privateWindow,
       privateTab: !!current()?.private,
@@ -599,13 +622,17 @@ function launch(privateWindow = false) {
           sandbox: true,
           contextIsolation: true,
           nodeIntegration: false,
+          webSecurity: true,
+          allowRunningInsecureContent: false,
+          webviewTag: false,
+          navigateOnDragDrop: false,
         },
       });
       const wc = tab.view.webContents;
       if (!tab.private) bindPasswordForm(tab, wc);
       for (const event of ['will-navigate', 'will-redirect']) {
         wc.on(event, (e, target) => {
-          if (!webURL(target)) e.preventDefault();
+          if (!webURL(target ?? e.url)) e.preventDefault();
         });
       }
       wc.setWindowOpenHandler(({ url }) => {

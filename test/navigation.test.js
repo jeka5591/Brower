@@ -15,3 +15,25 @@ test('Адрес, явный поиск и запрещённые схемы',()
   assert.equal(webURL('javascript:alert(1)'),null);
   assert.equal(destination('   '),null);
 });
+
+test('credentials are not navigated to or sent to search', () => {
+  for (const url of ['https://example.org@other.test/', 'http://user:pass@host.test']) {
+    assert.equal(webURL(url), null);
+    assert.equal(destination(url), null);
+    assert.equal(destination(url, 'Google', true), null);
+  }
+  assert.ok(webURL('https://example.org/@name'));
+});
+test('warn about executable, disguised and script downloads', () => {
+  const { riskyDownload } = require('../navigation');
+  for (const name of ['report.pdf.EXE ', 'file.cmd.', 'abc\u202etxt', 'test.ps1', 'open.desktop'])
+    assert.ok(riskyDownload(name, ''));
+  assert.ok(riskyDownload('photo', 'application/x-executable'));
+  assert.equal(riskyDownload('notes.txt', 'text/plain'), false);
+});
+test('release notes cover this version and the roadmap', () => {
+  const release = require('../release.json');
+  assert.equal(release.version, require('../package.json').version);
+  assert.ok(require('../updates').newer(release.next, release.version));
+  assert.ok(release.changes.length && release.plans.length);
+});
