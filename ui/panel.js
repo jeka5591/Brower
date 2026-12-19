@@ -66,11 +66,6 @@ api.onPanel((state) => {
       $('#topEngines button[aria-pressed=true]').focus({ focusVisible: false });
     }
     if (kind === 'translate') translator(state.page);
-    if (kind === 'downloads') {
-      $('#scannerName').textContent = state.scanner || 'Сканер недоступен';
-      $('#emptyQuarantine').hidden = state.privateTab || state.scanner === 'Microsoft Defender';
-      $('#emptyQuarantine').onclick = () => api.action('clearQuarantine');
-    }
     if (kind === 'passwords') showPasswords();
     return;
   }

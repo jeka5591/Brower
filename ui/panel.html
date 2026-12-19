@@ -197,11 +197,6 @@
         <button disabled id="startTranslation" class="primary"></button>
       </section>
       <section id="downloadPage" hidden>
-        <div class="version shieldCard">
-          <div class="row"><strong>Kivox Shield</strong><span id="scannerName"></span></div>
-          <small id="scanStatus" role="status"></small>
-          <button id="emptyQuarantine" class="action" hidden>Очистить карантин</button>
-        </div>
         <div id="transfers"></div>
       </section>
       <section id="settingsPage" hidden>
@@ -295,6 +290,10 @@
             <i data-icon="save"></i>
             Сохранить как…
             <kbd>Ctrl S</kbd>
+          </button>
+          <button id="emptyQuarantine" hidden>
+            <i data-icon="trash-2"></i>
+            Очистить карантин
           </button>
         </div>
         <button id="passwords" class="sectionToggle" aria-controls="passwordsBody" aria-expanded="false">

@@ -121,7 +121,23 @@ async function run() {
   assert.equal(panel(), settingsView);
   if (firstWindow.isMaximized()) await click('#expand');
   await open('downloads');
-  await until(() => panelJs("!!$('#scannerName').textContent"));
+  assert.ok(await js("!document.querySelector('#shield')"));
+  await until(() => panelJs("!!$('#transfers p')"));
+  assert.ok(await panelJs("$('#downloadPage').childElementCount===1 && !$('#scannerName')"));
+  assert.ok(await panelJs("!$('#downloadPage').textContent.includes('Kivox Shield')"));
+  assert.ok(await panelJs("!!$('#toolsBody #emptyQuarantine')"));
+  for (const scan of ['clean', 'unavailable', 'scanning', 'suspect', 'isolated', 'failed']) {
+    const row = await panelJs(`(() => {
+      const row = transfer({state:'completed', done:true, name:'test.txt', received:42, scan:'${scan}'});
+      return [row.querySelectorAll('small').length, row.querySelector('small').textContent,
+        !!row.querySelector('[data-icon="folder-open"]')];
+    })()`);
+    assert.equal(row[0], 1);
+    assert.ok(row[1].includes('42 Б'));
+    assert.equal(row[2], !['scanning', 'suspect', 'isolated'].includes(scan));
+    if (scan === 'clean') assert.equal(row[1], 'Готово · 42 Б');
+    if (scan === 'suspect') assert.match(row[1], /Не открывайте/);
+  }
   await dismiss();
   await open('settings');
   await dismiss();
@@ -429,9 +445,7 @@ async function run() {
   await dismiss();
   await open('downloads');
   assert.equal(children()[0].webContents, site);
-  await until(() =>
-    panelJs("document.querySelector('#transfers')?.textContent.includes('Готово')"),
-  );
+  await until(() => panelJs("!!$('#transfers .transfer')"));
   assert.ok(
     await site.executeJavaScript(
       "document.visibilityState==='visible' && scrollY===500 && window.testState===42",

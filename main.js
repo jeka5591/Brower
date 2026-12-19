@@ -115,7 +115,7 @@ async function clearQuarantine(window) {
     for (const file of files) await shell.trashItem(file);
     await dialog.showMessageBox(window, { message: 'Файлы перемещены в корзину.' });
   } catch {
-    if (!window.isDestroyed()) dialog.showErrorBox('Kivox Shield', 'Не удалось очистить карантин.');
+    if (!window.isDestroyed()) dialog.showErrorBox('Kivox · Карантин', 'Не удалось очистить карантин.');
   } finally {
     clearing = false;
   }
@@ -302,7 +302,7 @@ function configureSession(sites) {
   guardHttp(sites, async (origin) => {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      title: 'Kivox Shield',
+      title: 'Kivox',
       message: 'Сайт использует HTTP без шифрования',
       detail:
         origin +
@@ -937,7 +937,7 @@ function launch(privateWindow = false) {
       }
 
       if (name === 'download' && panelName === 'downloads') controlDownload(data);
-      if (name === 'clearQuarantine' && panelName === 'downloads' && !current()?.private)
+      if (name === 'clearQuarantine' && panelName === 'settings' && !current()?.private)
         clearQuarantine(window);
       if (name === 'openSaved' && ['history', 'bookmarks'].includes(panelName) && webURL(data)) {
         hidePanel();

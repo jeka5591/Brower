@@ -1,4 +1,6 @@
 function settings() {
+  $('#emptyQuarantine').hidden = panelState.privateTab || panelState.scanner === 'Microsoft Defender';
+  $('#emptyQuarantine').onclick = () => api.action('clearQuarantine');
   $('#cleanVersions').onclick = () => api.action('cleanVersions');
   api.onIconStatus((value) => ($('#iconStatus').textContent = value));
 

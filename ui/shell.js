@@ -146,16 +146,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
       dialog.close();
   });
 }
-$('#shield').onclick = () => $('#downloads').click();
 let lastDownload = 0;
 api.onDownloads((list) => {
-  const shield = $('#shield');
-  const scan = ['suspect', 'isolated', 'scanning', 'failed', 'unavailable', 'clean'].find((value) =>
-    list.some((item) => item.scan === value),
-  );
-  shield.dataset.scan = scan || '';
-  shield.title = shield.ariaLabel =
-    'Kivox Shield · ' + (scan ? scanLabels[scan] : 'Проверка загрузок');
   if (list[0]?.id > lastDownload) {
     lastDownload = list[0].id;
     $('#downloads').classList.add('unread');

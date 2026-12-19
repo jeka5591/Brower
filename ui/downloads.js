@@ -4,6 +4,13 @@ const states = {
   cancelled: 'Отменено',
   progressing: 'Загрузка',
 };
+const scanLabels = {
+  scanning: 'Проверяем файл…',
+  unavailable: 'Без проверки',
+  failed: 'Не удалось проверить файл',
+  suspect: 'Возможная угроза. Не открывайте файл.',
+  isolated: 'Угроза в карантине',
+};
 function bytes(count) {
   const unit = count >= 1048576 ? 2 : count >= 1024 ? 1 : 0;
   return (
@@ -22,16 +29,15 @@ function transfer(info) {
   const name = document.createElement('strong');
   name.dataset.tip = name.textContent = info.name;
   const status = document.createElement('small');
-  status.textContent =
-    (info.paused ? 'На паузе' : states[info.state]) + ' · ' + bytes(info.received);
+  const label = info.paused ? 'На паузе' : scanLabels[info.scan] || states[info.state];
+  status.textContent = label + ' · ' + bytes(info.received);
   if (!info.done && info.total) status.textContent += ' из ' + bytes(info.total);
-  summary.append(name, status);
   if (info.scan) {
-    const scan = document.createElement('small');
-    scan.dataset.scan = info.scan;
-    scan.textContent = scanLabels[info.scan];
-    summary.append(scan);
+    status.dataset.scan = info.scan;
+    if (info.scan === 'clean') status.dataset.tip = 'Сканер не обнаружил угроз';
+    if (info.scan === 'unavailable') status.dataset.tip = 'Сканер недоступен. Файл не проверен.';
   }
+  summary.append(name, status);
   line.append(icon('file'), summary);
   row.append(line);
   function control(command, glyph, title) {
@@ -58,11 +64,6 @@ function transfer(info) {
 
 api.onDownloads((items) => {
   const list = $('#transfers');
-  const clean = items.filter((item) => item.scan === 'clean').length;
-  const alerts = items.filter((item) => ['suspect', 'isolated'].includes(item.scan)).length;
-  $('#scanStatus').textContent = items.some((item) => item.scan)
-    ? 'В списке без обнаруженных угроз — ' + clean + ' · Предупреждений — ' + alerts
-    : 'После сохранения файла проверка выполняется на устройстве при наличии сканера.';
   list.replaceChildren(...items.map(transfer));
   if (!items.length) {
     const empty = document.createElement('p');

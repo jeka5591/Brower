@@ -1633,16 +1633,11 @@ body:not(.matte) #shortcut {
 @media (prefers-reduced-motion: reduce) {
   #panel.leaving, #translate.translating::after { animation: none; }
 }
-.shieldCard .row { justify-content: space-between; flex-wrap: wrap; }
-#shield { width: 31px; padding: 0; flex-shrink: 0; }
-#scannerName { font-size: 12px; color: var(--muted); }
-#emptyQuarantine { margin-top: 10px; height: 29px; }
-#shield[data-scan="clean"], .summary [data-scan="clean"] { color: #85ddb0; }
-#shield[data-scan="scanning"], .summary [data-scan="scanning"] { color: #acd8ff; }
-#shield:is([data-scan="unavailable"],[data-scan="failed"]),
-.summary :is([data-scan="unavailable"],[data-scan="failed"]) { color: #ffcd89; }
-#shield:is([data-scan="suspect"],[data-scan="isolated"]),
-.summary :is([data-scan="suspect"],[data-scan="isolated"]) { color: #ff9a94; }
+.summary [data-scan="failed"] { color: #ffcd89; }
+.summary :is([data-scan="suspect"],[data-scan="isolated"]) {
+  color: #ff9a94;
+  white-space: normal;
+}
 #httpWarning {
   border-radius: 12px;
   padding: 3px 8px;
@@ -1654,8 +1649,7 @@ body:not(.matte) #shortcut {
 @media (max-width: 860px) {
   #httpWarning { font-size: 0; }
   #httpWarning::before { content: 'HTTP'; font-size: 11px; }
-  nav button[data-icon], #shield { width: 27px; }
+  nav button[data-icon] { width: 27px; }
   #urlform { margin-inline: 3px; padding: 0 5px; gap: 2px; }
 }
-.shieldCard { margin: 0 0 14px; }
 #transfers p { padding: 5px 0; }
