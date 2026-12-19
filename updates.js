@@ -102,11 +102,19 @@ class Updater {
       .filter((e) => e.isDirectory() && newer(this.version, e.name) && this.installed(e.name))
       .map((e) => e.name)
       .sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0));
-    const protectedPaths = [process.execPath, ...launchPaths].map((file) => fs.realpathSync(file));
+    // On Windows a launcher may use an 8.3 alias. Compare both the supplied
+    // paths and their canonical forms using the same native resolver.
+    const launchers = [process.execPath, ...launchPaths];
+    const resolved = await Promise.all(launchers.map((file) => disk.realpath(file)));
     for (const version of older) {
       const dir = path.join(this.root, version);
       const real = await disk.realpath(dir);
-      if (info.previous && protectedPaths.some((file) => contains(real, file))) continue;
+      if (
+        info.previous &&
+        (launchers.some((file) => contains(dir, file)) ||
+          resolved.some((file) => contains(real, file)))
+      )
+        continue;
       if (!contains(real, await disk.realpath(path.join(dir, this.target.executable)))) continue;
       const bytes = await directoryBytes(dir);
       if (!info.previous) {
