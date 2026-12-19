@@ -68,7 +68,20 @@ api.onPanel((state) => {
     if (state.openUpdates) $('#updates').click();
   }
   renderUpdate(state);
+  renderStorage(state.versionStorage);
 });
+function renderStorage({ busy, failed, bytes: size, removed, previous } = {}) {
+  $('#oldSize').textContent = size == null ? '' : bytes(size) + ' к очистке';
+  $('#cleanVersions').disabled = !!busy || !size;
+  const messages = [];
+  if (busy) messages.push('Проверяем файлы…');
+  else if (failed) messages.push('Не удалось обработать все файлы. Повторите позже.');
+  else if (removed) messages.push('Освобождено ' + bytes(removed) + '.');
+  else if (!size) messages.push('Нет версий для очистки.');
+  if (previous)
+    messages.push('Для отката сохранена ' + previous.version + ' · ' + bytes(previous.bytes));
+  $('#oldStatus').textContent = messages.join(' ');
+}
 function renderUpdate(state) {
   const u = state.update,
     card = $('.version');

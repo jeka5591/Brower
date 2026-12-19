@@ -28,7 +28,8 @@ async function run() {
   const js = (code) => shell.executeJavaScript(code);
   await until(() => js("!!document.querySelector('.tab.active')"));
   await until(() => js("!!document.querySelector('time').getAttribute('datetime')"));
-  const click = (selector) => js('document.querySelector(' + JSON.stringify(selector) + ').click()');
+  const click = (selector) =>
+    js('document.querySelector(' + JSON.stringify(selector) + ').click()');
   const children = () => firstWindow.contentView.children;
   const panel = () => children().at(-1)?.webContents;
   const panelJs = (code) => panel().executeJavaScript(code);
@@ -102,7 +103,8 @@ async function run() {
     return ctx.getImageData(0,0,100,30).data.some((v,i)=>i%4===0 && Math.abs(v-128)>20);
   })()`),
   );
-  const top = (selector) => js("document.querySelector('" + selector + "').getBoundingClientRect().top");
+  const top = (selector) =>
+    js("document.querySelector('" + selector + "').getBoundingClientRect().top");
   const searchTop = await top('#search'),
     clockTop = await top('#clock');
   await panelJs(
@@ -134,7 +136,9 @@ async function run() {
   assert.ok(await js("!!document.querySelector('#shortcuts img')"));
   await click('#quit');
   assert.ok(
-    await js("document.querySelector('#shortcuts img').parentNode.dataset.tip==='https://example.org/'"),
+    await js(
+      "document.querySelector('#shortcuts img').parentNode.dataset.tip==='https://example.org/'",
+    ),
   );
   await click('#shortcuts .shortcut:nth-last-child(2) .edit');
   await click('#clearLogo');
@@ -195,6 +199,65 @@ async function run() {
   await until(() => js("document.querySelector('#engine').ariaLabel.includes('Яндекс')"));
   await open('translate');
   await until(() => panelJs("document.querySelector('#sourceURL').textContent.startsWith('http')"));
+  assert.equal(await panelJs("$('#targetLang').options.length"), 12);
+  async function phrase(text) {
+    const sample = await panelJs(`(async () => {
+      const field = $('#translationText');
+      field.value = ${JSON.stringify(text)};
+      field.dispatchEvent(new Event('input'));
+      const before = performance.now();
+      await $('#startTranslation').onclick();
+      return { result: $('#translated').textContent, ms: Math.round(performance.now() - before) };
+    })()`);
+    assert.match(sample.result, /[А-Яа-я]/);
+    return sample.ms;
+  }
+  console.log('Cold translation (ms):', await phrase('Good morning!'));
+  await dismiss();
+  await open('translate');
+  await until(() => panelJs("!!$('#startTranslation').onclick"));
+  const times = [];
+  for (const text of [
+    'Good evening!',
+    'How are you?',
+    'See you soon!',
+    'Thank you!',
+    'Hello world!',
+  ])
+    times.push(await phrase(text));
+  console.log('Warm translations (ms):', times);
+  await panelJs(
+    "$('#translationText').value=''; $('#translationText').dispatchEvent(new Event('input'))",
+  );
+  await site.executeJavaScript(`
+    const extra = document.createElement('div');
+    extra.id = 'extra';
+    extra.innerHTML = '<p>  Hello world! </p>' +
+      Array.from({length: 100}, (_, i) => '<p>Today is a beautiful day in the city number ' + i + '</p>').join('');
+    document.body.append(extra);
+  `);
+  await press('#startTranslation');
+  await until(() => panelJs("$('#translationProgress progress').value > 0"));
+  assert.ok(await panelJs("!$('#translationProgress').hidden"));
+  assert.ok(
+    await site.executeJavaScript(`
+    document.querySelector('#extra p').textContent === '  ' + document.querySelector('p').textContent + ' ' &&
+    document.querySelector('p').textContent !== 'Hello world!' &&
+    document.querySelector('#extra p:last-child').textContent.startsWith('Today')
+  `),
+  );
+  await site.executeJavaScript("document.querySelector('#extra p').firstChild.data='Site changed'");
+  await press('#cancelTranslation');
+  await until(() => panelJs("$('#translationHint').textContent === 'Перевод отменён.'"));
+  assert.equal(
+    await site.executeJavaScript("document.querySelector('p').textContent"),
+    'Hello world!',
+  );
+  assert.equal(
+    await site.executeJavaScript("document.querySelector('#extra p').textContent"),
+    'Site changed',
+  );
+  await site.executeJavaScript("document.querySelector('#extra').remove()");
   await press('#startTranslation');
   await until(() => panel() === site);
   assert.match(await site.executeJavaScript("document.querySelector('p').textContent"), /[А-Яа-я]/);
@@ -206,15 +269,33 @@ async function run() {
   await until(() => panelJs("!document.querySelector('#restorePage').hidden"));
   await press('#restorePage');
   await until(() => panel() === site);
-  assert.equal(await site.executeJavaScript("document.querySelector('p').textContent"), 'Hello world!');
+  assert.equal(
+    await site.executeJavaScript("document.querySelector('p').textContent"),
+    'Hello world!',
+  );
   await open('settings');
   await press('#updates');
+  await panelJs("renderStorage({bytes:1048576, previous:{version:'0.5.1', bytes:2097152}})");
+  assert.ok(
+    await panelJs("!$('#cleanVersions').disabled && $('#oldSize').textContent.includes('1 МБ')"),
+  );
+  assert.ok(await panelJs("$('#oldStatus').textContent.includes('0.5.1')"));
+  await panelJs('renderStorage({bytes:0,removed:1048576})');
+  assert.ok(
+    await panelJs(
+      "$('#cleanVersions').disabled && $('#oldStatus').textContent.includes('Освобождено')",
+    ),
+  );
   await panelJs(
     "renderUpdate({version:'0.5.0',update:{version:'0.5.1',percent:42,busy:true,message:'Загрузка'}})",
   );
   assert.equal(await panelJs("document.querySelector('#progressLine progress').value"), 42);
-  await panelJs("renderUpdate({version:'0.5.0',update:{ready:true,version:'0.5.1',message:'Готово'}})");
-  assert.ok(await panelJs("!!document.querySelector('.version[data-phase=ready] #updateSymbol svg')"));
+  await panelJs(
+    "renderUpdate({version:'0.5.0',update:{ready:true,version:'0.5.1',message:'Готово'}})",
+  );
+  assert.ok(
+    await panelJs("!!document.querySelector('.version[data-phase=ready] #updateSymbol svg')"),
+  );
   await dismiss();
   await open('settings');
   await press('#tools');
@@ -260,7 +341,9 @@ async function run() {
   await dismiss();
   await open('downloads');
   assert.equal(children()[0].webContents, site);
-  await until(() => panelJs("document.querySelector('#transfers')?.textContent.includes('Готово')"));
+  await until(() =>
+    panelJs("document.querySelector('#transfers')?.textContent.includes('Готово')"),
+  );
   assert.ok(
     await site.executeJavaScript(
       "document.visibilityState==='visible' && scrollY===500 && window.testState===42",
@@ -281,7 +364,9 @@ async function run() {
     panelJs("document.querySelector('#items .entry strong')?.textContent==='Test site'"),
   );
   await dismiss();
-  await site.executeJavaScript("localStorage.setItem('test','regular');document.cookie='test=regular'");
+  await site.executeJavaScript(
+    "localStorage.setItem('test','regular');document.cookie='test=regular'",
+  );
   async function openPrivate() {
     await click('#private');
     await until(() => js("!document.querySelector('#privateNotice').hidden"));
@@ -324,7 +409,9 @@ async function run() {
   await dismiss();
   await closePrivate();
   await open('downloads');
-  await until(() => panelJs("document.querySelector('#transfers p')?.textContent.includes('пока нет')"));
+  await until(() =>
+    panelJs("document.querySelector('#transfers p')?.textContent.includes('пока нет')"),
+  );
   await dismiss();
   const nextPrivate = await openPrivate();
   assert.notEqual(nextPrivate.session, firstSession);

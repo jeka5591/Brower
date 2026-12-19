@@ -1,4 +1,5 @@
 function settings() {
+  $('#cleanVersions').onclick = () => api.action('cleanVersions');
   api.onIconStatus((value) => ($('#iconStatus').textContent = value));
 
   const preview = $('#preview'),
@@ -62,7 +63,10 @@ function settings() {
       }
       if (expand && toggle.id === 'passwords') showPasswords();
       panel.scrollTop = 0;
-      if (expand && toggle.id === 'updates') $('#updatesBody').scrollIntoView({ block: 'nearest' });
+      if (expand && toggle.id === 'updates') {
+        api.action('measureVersions');
+        $('#updatesBody').scrollIntoView({ block: 'nearest' });
+      }
     };
   }
   for (const button of document.querySelectorAll('[data-tool]')) {

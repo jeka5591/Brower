@@ -21,7 +21,9 @@ function pageText(command, data) {
   const state = (globalThis.kivoxPage ??= {});
   if (command === 'inspect') {
     const selection = getSelection();
-    const editable = selection?.anchorNode?.parentElement?.closest('input,textarea,[contenteditable]');
+    const editable = selection?.anchorNode?.parentElement?.closest(
+      'input,textarea,[contenteditable]',
+    );
     return {
       lang: document.documentElement.lang,
       sample: document.documentElement.lang ? '' : document.title.slice(0, 200),
@@ -32,15 +34,21 @@ function pageText(command, data) {
       translated: !!state.applied,
     };
   }
-  if (command === 'restore') {
-    for (const entry of state.applied || []) {
-      if (entry.node.isConnected && entry.node.data === entry.result) entry.node.data = entry.original;
+  function undo(entries) {
+    for (const entry of entries || []) {
+      if (entry.node.isConnected && entry.node.data === entry.result)
+        entry.node.data = entry.original;
     }
+  }
+  if (command === 'restore') {
+    undo(state.applied);
     state.applied = null;
     return true;
   }
   if (command === 'collect') {
-    const nodes = [];
+    if (state.applied || state.pending || !document.body) return null;
+    const groups = new Map();
+    let count = 0;
     let size = 0,
       limited = false;
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -57,40 +65,53 @@ function pageText(command, data) {
         !parent.checkVisibility({ visibilityProperty: true })
       )
         continue;
-      if (nodes.length >= 1800 || size + node.length > 60000) {
+      if (count >= 1800 || size + node.length > 60000) {
         limited = true;
         break;
       }
-      nodes.push({ node, original: node.data });
+      const text = node.data.trim();
+      if (!groups.has(text)) groups.set(text, []);
+      groups.get(text).push({ node, original: node.data });
+      count++;
       size += node.length;
     }
-    state.pending = { id: data, nodes };
-    return { texts: nodes.map((n) => n.original.trim()), limited, lang: document.documentElement.lang };
+    if (!groups.size) return { texts: [], limited };
+    state.pending = { id: data, groups: [...groups.values()], offset: 0, changed: [] };
+    return { texts: [...groups.keys()], limited };
   }
-  if (
-    command === 'apply' &&
-    data.id === state.pending?.id &&
-    data.results.length === state.pending.nodes.length
-  ) {
-    const changed = [];
-    state.pending.nodes.forEach((entry, i) => {
-      const { node, original } = entry;
-      if (
-        !node.isConnected ||
-        node.parentElement?.isContentEditable ||
-        original !== node.data ||
-        !data.results[i]
-      )
-        return;
-      entry.result = original.replace(original.trim(), () => data.results[i]);
-      node.data = entry.result;
-      changed.push(entry);
-    });
-    state.applied = changed;
+  const pending = state.pending;
+  if (!pending) return false;
+  if (command === 'apply' && data.id === pending.id) {
+    if (pending.offset !== data.offset || data.offset + data.results.length > pending.groups.length)
+      return false;
+    for (const result of data.results) {
+      for (const entry of pending.groups[pending.offset++]) {
+        const { node, original } = entry;
+        if (
+          !result ||
+          !node.isConnected ||
+          node.parentElement?.isContentEditable ||
+          original !== node.data
+        )
+          continue;
+        entry.result = original.replace(original.trim(), () => result);
+        node.data = entry.result;
+        pending.changed.push(entry);
+      }
+    }
+    return true;
+  }
+  if (data !== pending.id) return false;
+  if (command === 'finish' && pending.offset === pending.groups.length) {
     state.pending = null;
-    return changed.length;
+    if (!pending.changed.length) return false;
+    state.applied = pending.changed;
+    return true;
   }
-  if (command === 'discard' && data === state.pending?.id) state.pending = null;
+  if (command === 'discard') {
+    undo(pending.changed);
+    state.pending = null;
+  }
 }
 
 function isolated(site, fn, ...args) {

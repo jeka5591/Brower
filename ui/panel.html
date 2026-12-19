@@ -204,7 +204,11 @@
           </button>
         </div>
         <p id="sourceURL" class="hint"></p>
-        <p id="translationHint" class="hint"></p>
+        <p id="translationHint" class="hint" role="status"></p>
+        <div id="translationProgress" hidden>
+          <progress max="100" aria-label="Перевод"></progress>
+          <button id="cancelTranslation" class="action">Отменить</button>
+        </div>
         <button id="restorePage" hidden>Показать оригинал</button>
         <button disabled id="startTranslation" class="primary"></button>
       </section>
@@ -333,6 +337,11 @@
               <progress max="100" aria-label="Загрузка обновления"></progress><span></span>
             </div>
             <button id="update" class="action">Проверить</button>
+          </div>
+          <div class="version storage">
+            <div class="row"><strong>Старые версии</strong><span id="oldSize"></span></div>
+            <small id="oldStatus" role="status"></small>
+            <button id="cleanVersions" class="action" disabled>Очистить старые версии</button>
           </div>
         </div>
       </section>

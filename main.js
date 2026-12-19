@@ -21,7 +21,7 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 const { PasswordStore, httpsOrigin } = require('./passwords');
 const { siteIcon } = require('./site-content');
-const { bindTranslation } = require('./translation');
+const { bindTranslation, windowEngine } = require('./translation');
 const { pageTools } = require('./page-tools');
 const controllers = new Set();
 let library, updater, privateSession, passwords, appearance;
@@ -95,6 +95,30 @@ function trackDownload(_event, item) {
   });
   update(null, 'progressing');
   sendDownloads();
+}
+
+let versionStorage = {}, managing = false;
+async function manageVersions(clean) {
+  if (!updater || managing) return;
+  managing = true;
+  versionStorage = { busy: true };
+  broadcast('sendPanel');
+  try {
+    const launchPaths = [];
+    if (process.platform === 'win32') {
+      const shortcut = path.join(app.getPath('desktop'), 'Kivox.lnk');
+      if (fs.existsSync(shortcut)) {
+        const { target, icon } = shell.readShortcutLink(shortcut);
+        for (const file of [target, icon]) if (file && fs.existsSync(file)) launchPaths.push(file);
+      }
+    }
+    versionStorage = await updater.manageVersions(clean, launchPaths);
+  } catch {
+    versionStorage = { failed: true };
+  } finally {
+    managing = false;
+    broadcast('sendPanel');
+  }
 }
 
 async function checkUpdates() {
@@ -186,6 +210,7 @@ function launch(privateWindow = false) {
     },
   });
 
+  const engine = windowEngine(window.webContents);
   const tools = pageTools(window, () => (current()?.error ? null : current()?.view?.webContents));
   const controller = {
     clearOffers() {
@@ -326,6 +351,8 @@ function launch(privateWindow = false) {
         wc,
         owner.error ? null : site,
         () => layer?.webContents === wc && owner === current(),
+        engine,
+        owner.private,
       );
 
     wc.ipc.handle('library', (event, action, data) => {
@@ -368,6 +395,7 @@ function launch(privateWindow = false) {
       zoom: tools.zoom(),
       page: current()?.error ? '' : current()?.view?.webContents.getURL() || '',
       update: updateState,
+      versionStorage,
     });
   }
   function showPanel(name) {
@@ -718,6 +746,8 @@ function launch(privateWindow = false) {
             layer.webContents.send('iconStatus', status);
           }
         }
+        if (name === 'measureVersions') manageVersions(false);
+        if (name === 'cleanVersions') manageVersions(true);
         if (name === 'checkUpdates') checkUpdates();
         if (name === 'restart' && updateState.ready) {
           app.relaunch();
@@ -881,6 +911,9 @@ app.whenReady().then(() => {
   passwords = new PasswordStore(library.db, safeStorage);
   configureSession(session.fromPartition('persist:kivox-web'));
   launch();
+  if (updater) {
+    BrowserWindow.getAllWindows()[0].once('ready-to-show', () => manageVersions(true));
+  }
   app.on('activate', () => {
     if (!controllers.size) launch();
   });

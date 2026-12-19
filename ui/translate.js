@@ -1,37 +1,3 @@
-// Run Bergamot in a short-lived sandboxed worker, never on the UI thread.
-function engine(packaged) {
-  const root = packaged ? 'vendor' : 'node_modules';
-  const worker = new Worker(
-    '../' + root + '/@browsermt/bergamot-translator/worker/translator-worker.js',
-  );
-  let id = 0;
-  function call(name, args, transfer = []) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error('Timeout')), 60000);
-      worker.onerror = () => {
-        clearTimeout(timer);
-        reject(Error('Engine unavailable'));
-      };
-      worker.onmessage = ({ data }) => {
-        clearTimeout(timer);
-        if (data.error) reject(Error(data.error.message));
-        else resolve(data.result);
-      };
-      worker.postMessage({ id: ++id, name, args }, transfer);
-    });
-  }
-  return {
-    init: () => call('initialize', [{}]),
-    load: (model, files) =>
-      call('loadTranslationModel', [model, files], [files.model, files.shortlist, ...files.vocabs]),
-    run: (models, batch) =>
-      call('translate', [
-        { models, texts: batch.map((text) => ({ text, html: false, qualityScores: false })) },
-      ]),
-    stop: () => worker.terminate(),
-  };
-}
-
 function detectLanguage(text, lang) {
   const declared = lang?.toLowerCase().split('-')[0];
   if (declared && [...$('#targetLang').options].some((o) => o.value === declared)) return declared;
@@ -121,7 +87,8 @@ async function translator(page) {
   }
   let chosen = false;
   field.oninput = source.onchange = () => {
-    if (!chosen) target.value = (source.value === 'auto' ? auto() : source.value) === 'ru' ? 'en' : 'ru';
+    if (!chosen)
+      target.value = (source.value === 'auto' ? auto() : source.value) === 'ru' ? 'en' : 'ru';
     reset();
   };
   target.onchange = () => {
@@ -148,56 +115,83 @@ async function translator(page) {
     if (await api.translation('restore').catch(() => false)) panel.close();
     else hint.textContent = 'Откройте переводчик заново.';
   };
+  const progress = $('#translationProgress'),
+    bar = progress.querySelector('progress'),
+    cancel = $('#cancelTranslation');
+  let cancelled, cancellation;
+  cancel.onclick = () => {
+    cancelled = true;
+    cancel.disabled = true;
+    cancellation = api.translation('cancel');
+  };
   start.onclick = async () => {
     const text = field.value.trim();
     const controls = [start, source, target, field, swap, restore];
     for (const node of controls) node.disabled = true;
-    let translator, status;
+    let status;
+    cancelled = cancel.disabled = false;
+    cancellation = null;
     output.textContent = '';
-    output.parentElement.hidden = true;
+    output.parentElement.hidden = start.hidden = true;
+    progress.hidden = false;
+    bar.removeAttribute('value');
+    hint.textContent = missing ? 'Загрузка языкового пакета…' : 'Подготовка перевода…';
     try {
       const data = text ? { texts: [text] } : await api.translation('collect');
       if (!data?.texts.length) {
         status = 'На странице нет доступного текста.';
         return;
       }
-      hint.textContent = 'Запускаем локальный переводчик…';
-      translator = engine(info.packaged);
-      await translator.init();
-      for (const m of models) {
-        const key = m.from + m.to;
-        hint.textContent = info.missing[key]
-          ? 'Загрузка языкового пакета ' + m.from.toUpperCase() + ' → ' + m.to.toUpperCase() + '…'
-          : 'Загрузка модели…';
-        const files = await api.translation('model', key);
-        info.missing[key] = 0;
-        await translator.load(m, files);
+      if (cancelled) return;
+      if (!(await api.translation('prepare', models))) throw Error();
+      for (const m of models) info.missing[m.from + m.to] = 0;
+      const total = data.texts.length;
+      let offset = 0;
+      while (offset < total) {
+        if (cancelled) return;
+        bar.value = Math.floor((100 * offset) / total);
+        hint.textContent = 'Переводим · ' + bar.value + '%';
+        // Show the first results quickly, then amortize IPC across larger batches.
+        const batch = [];
+        let size = 0;
+        while (batch.length < (offset ? 24 : 4) && offset + batch.length < total) {
+          const fragment = data.texts[offset + batch.length];
+          if (batch.length && size + fragment.length > (offset ? 2400 : 500)) break;
+          batch.push(fragment);
+          size += fragment.length;
+        }
+        const results = await api.translation('run', { models, batch });
+        if (cancelled) return;
+        if (results?.length !== batch.length) throw Error();
+        if (text) output.textContent = results[0];
+        else if (!(await api.translation('apply', { offset, results }))) throw Error();
+        offset += batch.length;
       }
-      const results = [];
-      while (results.length < data.texts.length) {
-        hint.textContent = 'Переводим · ' + Math.floor((100 * results.length) / data.texts.length) + '%';
-        const batch = data.texts.slice(results.length, results.length + 10);
-        const translated = await translator.run(models, batch);
-        if (translated.length !== batch.length) throw Error('Incomplete translation');
-        results.push(...translated.map((r) => r.target.text));
-      }
-      if (text) output.textContent = results[0];
-      else if (await api.translation('apply', results)) {
+      if (cancelled) return;
+      cancel.disabled = true;
+      bar.value = 100;
+      if (!text) {
+        if (!(await api.translation('finish'))) throw Error();
         info.translated = true;
         if (data.limited) status = 'Переведена часть большой страницы.';
         else panel.close();
-      } else status = 'Страница изменилась. Откройте переводчик заново.';
+      }
     } catch {
+      if (!cancelled) await api.translation('cancel').catch(() => {});
       status = missing
         ? 'Не удалось загрузить пакет или выполнить перевод. Проверьте подключение и повторите.'
         : 'Не удалось выполнить локальный перевод. Попробуйте ещё раз.';
     } finally {
-      translator?.stop();
+      if (cancelled) await cancellation.catch(() => {});
+      progress.hidden = true;
       for (const node of controls) node.disabled = false;
       update();
-      if (status) hint.textContent = status;
+      if (cancelled) hint.textContent = 'Перевод отменён.';
+      else if (status) hint.textContent = status;
     }
   };
   update();
+  if (!start.hidden && models.length === 1)
+    api.translation('prefetch', models[0].from + models[0].to);
   field.focus();
 }

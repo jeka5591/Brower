@@ -1454,39 +1454,41 @@ body:not(.matte)[data-panel='engines'] #panel {
 .version[data-phase='failed'] #updateSymbol {
   color: #ffa299;
 }
-#progressLine {
+:is(#progressLine, #translationProgress) {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: 14px;
 }
-#progressLine span {
+:is(#progressLine, #translationProgress) span {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-#progressLine progress {
+:is(#progressLine, #translationProgress) progress {
   flex: 1;
   appearance: none;
   height: 6px;
   overflow: hidden;
   border-radius: 8px;
 }
-#progressLine progress::-webkit-progress-bar {
+:is(#progressLine, #translationProgress) progress::-webkit-progress-bar {
   background: #ffffff1a;
 }
-#progressLine progress::-webkit-progress-value {
+:is(#progressLine, #translationProgress) progress::-webkit-progress-value {
   background: linear-gradient(90deg, #9faabf, #fff);
   transition: width 0.25s;
   border-radius: 8px;
 }
-#update {
+#update,
+#cleanVersions {
   width: 100%;
   margin-top: 15px;
   height: 37px;
   border-radius: 12px;
   background: #fff1;
 }
-#update:hover {
+#update:hover,
+#cleanVersions:enabled:hover {
   background: #fff2;
 }
 .version[data-phase='ready'] #update {
@@ -1546,4 +1548,39 @@ body:not(.matte)[data-panel='engines'] #panel {
   .version #updateSymbol svg {
     animation: none !important;
   }
+}
+#translationProgress progress {
+  box-shadow: 0 0 12px #cedcff26;
+}
+#translationProgress progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, #fff1 30%, #fff9, #fff1 70%) 0 0 / 250% 100%;
+  animation: loadingModel 1.25s linear infinite;
+}
+@keyframes loadingModel {
+  to { background-position: -250% 0; }
+}
+#cancelTranslation {
+  padding: 8px 14px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#cancelTranslation:hover {
+  background: #fff2;
+}
+
+.storage .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#oldSize {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#oldStatus {
+  display: block;
+  line-height: 1.5;
+  margin-top: 6px;
+  color: var(--muted);
 }

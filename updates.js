@@ -29,12 +29,46 @@ function target(platform = process.platform, arch = process.arch) {
   };
 }
 
+// Count the archive itself, not Electron's virtual app.asar directory.
+const disk = process.versions.electron ? require('original-fs').promises : fsp;
+
+async function directoryBytes(dir) {
+  let total = 0;
+  for (const entry of await disk.readdir(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += await directoryBytes(file);
+    else if (entry.isFile()) total += (await disk.lstat(file)).size;
+  }
+  return total;
+}
+
+function contains(dir, file) {
+  const relative = path.relative(dir, file);
+  return !relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative);
+}
+
 class Updater {
   constructor(profile, version, fetcher) {
     this.root = path.join(profile, 'updates', process.platform + '-' + process.arch);
     this.version = version;
     this.fetch = fetcher;
     this.target = target();
+  }
+  installed(version) {
+    const dir = path.join(this.root, version);
+    const exe = path.join(dir, this.target.executable);
+    const marker = path.join(dir, '.ready');
+    try {
+      fs.accessSync(exe, fs.constants.X_OK);
+      return (
+        fs.lstatSync(dir).isDirectory() &&
+        fs.lstatSync(exe).isFile() &&
+        fs.lstatSync(marker).isFile() &&
+        /^sha256:[a-f0-9]{64}$/.test(fs.readFileSync(marker, 'utf8'))
+      );
+    } catch {
+      return false;
+    }
   }
   ready() {
     let entries;
@@ -44,26 +78,56 @@ class Updater {
       return null;
     }
     let selected = null;
-    for (const dir of entries) {
-      if (!dir.isDirectory()) continue;
-      const name = dir.name;
-      if (!newer(name, selected?.version || this.version)) continue;
-      const exe = path.join(this.root, name, this.target.executable);
-      try {
-        fs.accessSync(exe, fs.constants.X_OK);
-        if (
-          fs.lstatSync(exe).isFile() &&
-          /^sha256:[a-f0-9]{64}$/.test(fs.readFileSync(path.join(this.root, name, '.ready'), 'utf8'))
-        )
-          selected = { version: name, exe };
-      } catch {
-        continue;
-      }
+    for (const { name } of entries) {
+      if (newer(name, selected?.version || this.version) && this.installed(name))
+        selected = { version: name, exe: path.join(this.root, name, this.target.executable) };
     }
     return selected;
   }
+  async updateDirectories() {
+    try {
+      for (const dir of [path.dirname(this.root), this.root]) {
+        if (!(await disk.lstat(dir)).isDirectory()) throw Error('Unexpected updates path');
+      }
+      return await disk.readdir(this.root, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+  async manageVersions(clean, launchPaths = []) {
+    const info = { bytes: 0, removed: 0, failed: false };
+    const entries = await this.updateDirectories();
+    const older = entries
+      .filter((e) => e.isDirectory() && newer(this.version, e.name) && this.installed(e.name))
+      .map((e) => e.name)
+      .sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0));
+    const protectedPaths = [process.execPath, ...launchPaths].map((file) => fs.realpathSync(file));
+    for (const version of older) {
+      const dir = path.join(this.root, version);
+      const real = await disk.realpath(dir);
+      if (info.previous && protectedPaths.some((file) => contains(real, file))) continue;
+      if (!contains(real, await disk.realpath(path.join(dir, this.target.executable)))) continue;
+      const bytes = await directoryBytes(dir);
+      if (!info.previous) {
+        info.previous = { version, bytes };
+        continue;
+      }
+      if (clean && this.installed(version)) {
+        try {
+          await disk.rm(dir, { recursive: true, maxRetries: 2 });
+          info.removed += bytes;
+          continue;
+        } catch {
+          info.failed = true;
+        }
+      }
+      info.bytes += bytes;
+    }
+    return info;
+  }
   async removeInterruptedDownloads() {
-    const dirs = await fsp.readdir(this.root, { withFileTypes: true });
+    const dirs = await this.updateDirectories();
     for (const dir of dirs) {
       if (dir.isDirectory() && /^\.stage-[A-Za-z0-9]{6}$/.test(dir.name)) {
         await fsp.rm(path.join(this.root, dir.name), { recursive: true, force: true });
@@ -89,7 +153,12 @@ class Updater {
       (item) => item.name === this.target.asset && item.state === 'uploaded',
     );
     const url =
-      'https://github.com/' + repository + '/releases/download/v' + version + '/' + this.target.asset;
+      'https://github.com/' +
+      repository +
+      '/releases/download/v' +
+      version +
+      '/' +
+      this.target.asset;
     if (
       !asset ||
       asset.browser_download_url !== url ||

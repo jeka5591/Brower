@@ -29,7 +29,13 @@ function fixture(t) {
   if (process.platform === 'darwin')
     execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(profile, dir), archive]);
   else
-    execFileSync('tar', [process.platform === 'win32' ? '-acf' : '-czf', archive, '-C', profile, dir]);
+    execFileSync('tar', [
+      process.platform === 'win32' ? '-acf' : '-czf',
+      archive,
+      '-C',
+      profile,
+      dir,
+    ]);
   const file = fs.readFileSync(archive);
   const asset = {
     name,
@@ -82,4 +88,57 @@ test('no download for a preview, older release or redirected asset URL', async (
   asset.browser_download_url = 'https://example.org/' + asset.name;
   await assert.rejects(updater.check(), /unavailable/);
   assert.equal(requests.length, 3);
+});
+
+test('cleanup retains rollback, active, launcher, newer versions and profile data', async (t) => {
+  const { profile, asset } = fixture(t);
+  const updater = new Updater(profile, '0.5.2');
+  const folder = (version) => path.join(updater.root, version);
+  const create = (version) => {
+    const file = path.join(folder(version), target().executable);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'bundle', { mode: 0o755 });
+    fs.writeFileSync(path.join(folder(version), '.ready'), asset.digest);
+    return file;
+  };
+  const launcher = create('0.2.0');
+  for (const version of ['0.4.9', '0.4.10', '0.5.0', '0.5.1', '0.5.2', '0.5.3']) create(version);
+  fs.writeFileSync(path.join(folder('0.5.1'), '.ready'), 'not managed');
+  for (const name of ['library.sqlite', 'Local Storage', 'Preferences', 'languages']) {
+    fs.writeFileSync(path.join(profile, name), 'untouched');
+  }
+  fs.mkdirSync(folder('.stage-ABC123'));
+  fs.mkdirSync(folder('unknown'));
+  // Neither a version-shaped link nor a link inside a bundle may lead cleanup outside.
+  fs.symlinkSync(profile, folder('0.1.0'), 'junction');
+  fs.symlinkSync(profile, path.join(folder('0.4.9'), 'outside'), 'junction');
+  const size = asset.digest.length + 6;
+  const before = await updater.manageVersions(false, [launcher]);
+  assert.equal(before.bytes, size * 2);
+  assert.deepEqual(before.previous, { version: '0.5.0', bytes: size });
+  const result = await updater.manageVersions(true, [launcher]);
+  assert.equal(result.removed, size * 2);
+  assert.equal(result.bytes, 0);
+  assert.equal(result.failed, false);
+  assert.deepEqual(fs.readdirSync(updater.root).sort(), [
+    '.stage-ABC123',
+    '0.1.0',
+    '0.2.0',
+    '0.5.0',
+    '0.5.1',
+    '0.5.2',
+    '0.5.3',
+    'unknown',
+  ]);
+  assert.equal(fs.readFileSync(launcher, 'utf8'), 'bundle');
+  for (const name of ['library.sqlite', 'Local Storage', 'Preferences', 'languages']) {
+    assert.equal(fs.readFileSync(path.join(profile, name), 'utf8'), 'untouched');
+  }
+  assert.equal((await updater.manageVersions(true, [launcher])).removed, 0);
+});
+
+test('cleanup does not follow a redirected updates directory', async (t) => {
+  const { profile, updater } = fixture(t);
+  fs.symlinkSync(profile, path.join(profile, 'updates'), 'junction');
+  await assert.rejects(updater.manageVersions(true), /Unexpected updates path/);
 });
