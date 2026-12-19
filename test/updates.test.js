@@ -58,14 +58,22 @@ function fixture(t) {
 test('verified bundle is selected on the next launch without a second download', async (t) => {
   const { profile, updater, requests } = fixture(t);
   const changes = [];
-  const result = await updater.check((version, progress) => changes.push([version, progress]));
+  assert.deepEqual(await updater.check(), {
+    version: '0.4.0',
+    size: fs.statSync(path.join(profile, target().asset)).size,
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(fs.existsSync(updater.root), false);
+  const result = await updater.download('0.4.0', (version, progress) =>
+    changes.push([version, progress]),
+  );
   assert.deepEqual(changes[0], ['0.4.0', 0]);
   assert.deepEqual(changes.at(-1), ['0.4.0', 100]);
   assert.equal(result.version, '0.4.0');
   assert.equal(fs.readFileSync(result.exe, 'utf8'), 'test bundle');
   assert.deepEqual(new Updater(profile, '0.3.1').ready(), result);
   assert.deepEqual(await updater.check(), result);
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.equal(new Updater(profile, '0.4.0').ready(), null);
   fs.unlinkSync(path.join(updater.root, result.version, '.ready'));
   assert.equal(updater.ready(), null);
@@ -73,7 +81,7 @@ test('verified bundle is selected on the next launch without a second download',
 test('rejects damaged downloads and removes staging files', async (t) => {
   const { asset, updater } = fixture(t);
   asset.digest = 'sha256:' + '0'.repeat(64);
-  await assert.rejects(updater.check(), /Invalid checksum/);
+  await assert.rejects(updater.download('0.4.0'), /Invalid checksum/);
   assert.equal(updater.ready(), null);
   assert.deepEqual(fs.readdirSync(updater.root), []);
 });
@@ -141,4 +149,43 @@ test('cleanup does not follow a redirected updates directory', async (t) => {
   const { profile, updater } = fixture(t);
   fs.symlinkSync(profile, path.join(profile, 'updates'), 'junction');
   await assert.rejects(updater.manageVersions(true), /Unexpected updates path/);
+});
+
+test('rollback preserves the running files but prevents a bounce back from a legacy launcher', async (t) => {
+  const { profile, updater, asset } = fixture(t);
+  const result = await updater.download('0.4.0');
+  const current = new Updater(profile, '0.4.0');
+  const prev = path.join(current.root, '0.3.1');
+  fs.cpSync(path.join(current.root, '0.4.0'), prev, { recursive: true });
+  await assert.rejects(current.rollback('../other'), /Invalid rollback/);
+  const exe = await current.rollback('0.3.1');
+  assert.equal(exe, path.join(prev, target().executable));
+  assert.equal(fs.readFileSync(result.exe, 'utf8'), 'test bundle');
+  assert.equal(updater.ready(), null);
+  assert.equal(fs.readFileSync(path.join(current.root, '0.4.0', '.held'), 'utf8'), asset.digest);
+  await current.reactivate('0.4.0');
+  assert.deepEqual(updater.ready(), result);
+});
+
+test('changed release cannot be downloaded by a stale button', async (t) => {
+  const { updater, requests } = fixture(t);
+  await assert.rejects(updater.download('0.5.1'), /Release changed/);
+  assert.equal(requests.length, 1);
+});
+
+test('fallback rollback downloads only the named stable release after confirmation', async (t) => {
+  const { profile, release, asset } = fixture(t);
+  const calls = [];
+  const updater = new Updater(profile, '0.6.0', async (url) => {
+    calls.push(url);
+    if (url === 'https://api.github.com/repos/jeka5591/Brower/releases/tags/v0.4.0')
+      return Response.json(release);
+    assert.equal(url, asset.browser_download_url);
+    return new Response(fs.readFileSync(path.join(profile, asset.name)));
+  });
+  await assert.rejects(updater.rollback('0.2.0', '0.4.0'), /Unknown rollback/);
+  assert.equal(calls.length, 0);
+  const exe = await updater.rollback('0.4.0', '0.4.0');
+  assert.equal(fs.readFileSync(exe, 'utf8'), 'test bundle');
+  assert.equal(calls.length, 2);
 });

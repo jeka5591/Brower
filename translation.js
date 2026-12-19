@@ -183,26 +183,127 @@ function windowEngine(host) {
   return engine;
 }
 
-function bindTranslation(panel, site, isCurrent, engine, privateTab) {
-  const page = site?.getURL(),
-    frame = site?.mainFrame;
-  const sameFrame = () => site && !site.isDestroyed() && site.mainFrame === frame;
-  const active = () => isCurrent() && sameFrame() && site.getURL() === page;
-  const id = randomUUID();
-  let working = false;
-  engine.warm();
-  async function cancel() {
-    if (working) engine.stop();
-    if (sameFrame()) await readPage(site, 'discard', id).catch(() => {});
+// A job belongs to a tab, not the transient settings/translation overlay.
+// Queue worker calls across tabs so a language change never interrupts another batch.
+function pageTranslator(site, engine, notify, privateTab) {
+  let job, timer;
+  let status = {};
+  function publish(change) {
+    status = { ...status, ...change };
+    notify(status);
   }
-  panel.once('destroyed', () => {
-    if (privateTab) engine.stop();
-    cancel();
+  function reset() {
+    clearTimeout(timer);
+    if (job && (engine.owner === job || (privateTab && !engine.owner && engine.lastJob === job.id)))
+      engine.stop();
+    job = null;
+    status = {};
+  }
+  site.on('did-navigate', () => {
+    const previous = job;
+    const resume = status.translated && previous?.origin === URL.parse(site.getURL())?.origin;
+    reset();
+    publish({});
+    if (resume) {
+      const frame = site.mainFrame;
+      site.once('dom-ready', () => {
+        if (
+          !site.isDestroyed() &&
+          frame === site.mainFrame &&
+          previous.origin === URL.parse(site.getURL())?.origin
+        )
+          controller.start(previous);
+      });
+    }
   });
+  site.once('destroyed', reset);
+
+  async function restore(message = '') {
+    const current = job;
+    if (!current) return;
+    reset();
+    if (!site.isDestroyed()) await readPage(site, 'restore', current.id).catch(() => {});
+    if (!job) publish({ from: current.from, to: current.to, message });
+  }
+
+  async function processPage(current, command) {
+    try {
+      const { id, models } = current;
+      let page = await readPage(site, command, { id, route: current.from + current.to });
+      while (current === job && page?.batch?.length) {
+        const { batch, total, offset } = page;
+        publish({ busy: true, percent: Math.floor((offset * 100) / total) });
+        const task = (engine.queue || Promise.resolve()).then(async () => {
+          if (job !== current) return;
+          engine.owner = current;
+          try {
+            return await engine.run(models, batch);
+          } finally {
+            engine.lastJob = current.id;
+            engine.owner = null;
+            if (privateTab && job !== current) engine.stop();
+          }
+        });
+        engine.queue = task.catch(() => {});
+        const results = await task;
+        if (current !== job) return;
+        if (results.length !== batch.length) throw Error('Incomplete batch');
+        page = await readPage(site, 'apply', { id, results });
+      }
+      if (current !== job) return;
+      if (!page) throw Error('Document unavailable');
+      if (status.busy) publish({ busy: false, translated: true, percent: 100 });
+      timer = setTimeout(() => processPage(current, 'poll'), 1000);
+      timer.unref();
+    } catch {
+      if (current === job)
+        await restore('Не удалось перевести страницу. Проверьте языковые пакеты и повторите.');
+    }
+  }
+
+  const controller = {
+    get status() {
+      return status;
+    },
+    restore,
+    start({ from, to }) {
+      if (job || from === to) return false;
+      const models =
+        from === 'en' || to === 'en'
+          ? [{ from, to }]
+          : [
+              { from, to: 'en' },
+              { from: 'en', to },
+            ];
+      if (
+        !models.every(
+          (m) => bundled.includes(m.from + m.to) || Object.hasOwn(registry, m.from + m.to),
+        )
+      )
+        return false;
+      job = { id: randomUUID(), from, to, models, origin: URL.parse(site.getURL())?.origin };
+      publish({ from, to, busy: true, translated: false, percent: null, message: '' });
+      processPage(job, 'begin');
+      return true;
+    },
+  };
+  return controller;
+}
+
+function bindTranslation(panel, site, isCurrent, engine, translator) {
+  const frame = site?.mainFrame;
   panel.ipc.handle('translation', async (event, command, data) => {
-    if (!isCurrent() || event.senderFrame !== panel.mainFrame) return null;
+    if (
+      !isCurrent() ||
+      event.senderFrame !== panel.mainFrame ||
+      !site ||
+      site.isDestroyed() ||
+      site.mainFrame !== frame
+    )
+      return null;
     if (command === 'inspect') {
-      const info = active() ? await readPage(site, 'inspect') : {};
+      if (!translator.status.from && !engine.owner) engine.warm();
+      const info = await readPage(site, 'inspect');
       const installed = new Set(await fs.readdir(engine.cache).catch(() => []));
       const missing = {};
       for (const [key, files] of Object.entries(registry)) {
@@ -211,39 +312,26 @@ function bindTranslation(panel, site, isCurrent, engine, privateTab) {
           0,
         );
       }
-      return { ...info, missing };
+      return { ...info, missing, status: translator.status };
     }
     if (command === 'prefetch') {
-      // Only prefetch a built-in pack. Other downloads require an explicit click.
-      if (!engine.route && bundled.includes(data))
+      if (!translator.status.from && !engine.route && !engine.owner && bundled.includes(data))
         engine.prepare([{ from: data.slice(0, 2), to: data.slice(2) }]).catch(() => {});
       return;
     }
-    if (command === 'cancel') {
-      await cancel();
+    if (command === 'start') return translator.start(data);
+    if (command === 'restore' || command === 'cancel') {
+      await translator.restore(command === 'cancel' ? 'Перевод отменён.' : '');
       return true;
     }
-    if (command === 'prepare' || command === 'run') {
-      if (working) return null;
-      working = true;
-      try {
-        if (command === 'prepare') {
-          await engine.prepare(data);
-          return true;
-        }
-        return await engine.run(data.models, data.batch);
-      } catch {
-        return null;
-      } finally {
-        working = false;
-      }
-    }
-    if (!active()) return null;
-    if (command === 'collect') return readPage(site, 'collect', id);
-    if (command === 'apply') return readPage(site, 'apply', { ...data, id });
-    if (command === 'finish') return readPage(site, 'finish', id);
-    if (command === 'restore') return readPage(site, 'restore');
     return null;
   });
 }
-module.exports = { bindTranslation, windowEngine, TranslationEngine, model, verify };
+module.exports = {
+  bindTranslation,
+  windowEngine,
+  pageTranslator,
+  TranslationEngine,
+  model,
+  verify,
+};

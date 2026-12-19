@@ -183,6 +183,7 @@
 <button id="back" data-icon="arrow-left" aria-label="Назад"></button><button id="forward" data-icon="arrow-right" aria-label="Вперёд"></button>
 <button id="reload" data-icon="rotate-cw" aria-label="Обновить"></button><button id="home" data-icon="house" aria-label="Стартовая страница"></button>
 <form id="urlform"><button type="button" id="urlEngine" aria-haspopup="dialog" aria-label="Выбрать поисковую систему"></button><span hidden id="httpWarning" title="Соединение не зашифровано. Не вводите пароли или данные карты.">Не защищено</span><input id="url" aria-label="Адресная строка" placeholder="Поиск или адрес сайта" autocomplete="off" spellcheck="false"><span id="offer" hidden><button type="button" id="showOffer" aria-label="Сохранить пароль?"><i data-icon="key"></i><span>Сохранить пароль?</span></button><button type="button" id="dismissOffer" data-icon="x" aria-label="Не сейчас"></button></span><button type="button" id="star" data-icon="star" aria-label="Добавить в закладки" disabled></button></form>
+ <button id="shield" aria-label="Kivox Shield · Проверка загрузок" title="Kivox Shield · Проверка загрузок"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 4 8 8 10 4-2 8-5 8-10V6Z"/><path d="m8.5 12 2.4 2.4 4.8-5"/></svg></button>
  <button id="translate" data-icon="languages" aria-label="Переводчик"></button>
  <button id="private" data-icon="venetian-mask" aria-label="Новая вкладка инкогнито"></button>
  <button id="history" data-icon="history" aria-label="История"></button>
@@ -204,7 +205,7 @@
 </section>
 </main>
 <div id="failure" hidden><i data-icon="circle-alert"></i><h2>Страница не открылась</h2><p></p><button class="primary" id="retry">Повторить</button></div>
-<dialog id="shortcut" class="popup">
+<dialog id="shortcut" class="popup glass">
 <form id="editor">
 <div class="dialoghead"><h2>Новый ярлык</h2><button type="button" id="quit" data-icon="x" aria-label="Закрыть"></button></div>
 <label>Адрес сайта<input id="site" placeholder="example.com" maxlength="2048" required></label>

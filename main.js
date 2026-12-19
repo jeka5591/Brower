@@ -13,6 +13,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const { Library } = require('./library');
+const { detectScanner, scanDownload, quarantined, guardHttp } = require('./shield');
 const { Updater } = require('./updates');
 const release = require('./release.json');
 const { destination, webURL, riskyDownload } = require('./navigation');
@@ -23,7 +24,7 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 const { PasswordStore, httpsOrigin } = require('./passwords');
 const { siteIcon } = require('./site-content');
-const { bindTranslation, windowEngine } = require('./translation');
+const { bindTranslation, windowEngine, pageTranslator } = require('./translation');
 const { pageTools } = require('./page-tools');
 const controllers = new Set();
 let library, updater, privateSession, passwords, appearance;
@@ -72,6 +73,54 @@ function sendDownloads() {
   downloadTimer = null;
   broadcast('refreshDownloads');
 }
+const scanner = detectScanner();
+let scanQueue = Promise.resolve();
+const quarantinePath = () => path.join(app.getPath('userData'), 'Shield', 'Quarantine');
+
+function checkDownload(entry) {
+  const { info } = entry;
+  info.scan = scanner ? 'scanning' : 'unavailable';
+  if (!scanner) return;
+  // Loading multiple signature databases concurrently is expensive.
+  scanQueue = scanQueue
+    .then(async () => {
+      info.scan = await scanDownload(entry.path, quarantinePath(), scanner);
+      sendDownloads();
+    })
+    .catch(() => {
+      info.scan = 'failed';
+      sendDownloads();
+    });
+}
+
+let clearing = false;
+async function clearQuarantine(window) {
+  if (clearing) return;
+  clearing = true;
+  try {
+    const files = await quarantined(quarantinePath());
+    if (!files.length) {
+      await dialog.showMessageBox(window, { message: 'Карантин пуст.' });
+      return;
+    }
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: 'Переместить файлы из карантина в корзину?',
+      detail: 'Количество файлов — ' + files.length + '. Не открывайте их из корзины.',
+      buttons: ['Отмена', 'В корзину'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1) return;
+    for (const file of files) await shell.trashItem(file);
+    await dialog.showMessageBox(window, { message: 'Файлы перемещены в корзину.' });
+  } catch {
+    if (!window.isDestroyed()) dialog.showErrorBox('Kivox Shield', 'Не удалось очистить карантин.');
+  } finally {
+    clearing = false;
+  }
+}
+
 function trackDownload(event, item) {
   const filename = item.getFilename();
   if (riskyDownload(filename, item.getMimeType())) {
@@ -81,7 +130,11 @@ function trackDownload(event, item) {
       type: 'warning',
       title: 'Kivox · Загрузки',
       message: 'Скачать потенциально опасный файл?',
-      detail: host + '\n' + display + '\n\nФайл может запускать код или изменять систему. Скачивайте его только из проверенного источника.',
+      detail:
+        host +
+        '\n' +
+        display +
+        '\n\nФайл может запускать код или изменять систему. Скачивайте его только из проверенного источника.',
       buttons: ['Отмена', 'Скачать'],
       defaultId: 0,
       cancelId: 0,
@@ -112,15 +165,17 @@ function trackDownload(event, item) {
     entry.path = item.getSavePath();
     if (entry.path) info.name = path.basename(entry.path);
     info.done = true;
+    if (state === 'completed') checkDownload(entry);
     sendDownloads();
   });
   update(null, 'progressing');
   sendDownloads();
 }
 
-let versionStorage = {}, managing = false;
+let versionStorage = {},
+  managing = false;
 async function manageVersions(clean) {
-  if (!updater || managing) return;
+  if (!updater || managing || (checking && clean)) return;
   managing = true;
   versionStorage = { busy: true };
   broadcast('sendPanel');
@@ -142,31 +197,87 @@ async function manageVersions(clean) {
   }
 }
 
-async function checkUpdates() {
-  if (checking || !updater) return;
+function updateProgress(version, percent) {
+  updateState = {
+    version,
+    percent,
+    busy: true,
+    message: percent === 100 ? 'Проверяем и распаковываем…' : 'Загрузка Kivox ' + version,
+  };
+  broadcast('sendPanel');
+}
+
+async function checkUpdates(download = false) {
+  if (checking || !updater || (download && !updateState.available)) return;
   checking = true;
-  updateState = { message: 'Проверка обновлений…', busy: true };
+  const expected = updateState.version;
+  updateState = { message: download ? 'Подготовка загрузки…' : 'Проверка обновлений…', busy: true };
   broadcast('sendPanel');
   try {
-    const next = await updater.check((version, percent) => {
+    const next = download
+      ? await updater.download(expected, updateProgress)
+      : await updater.check();
+    if (!next) updateState = { message: 'Установлена последняя версия', current: true };
+    else if (next.exe)
       updateState = {
-        version,
-        percent,
-        message: percent === 100 ? 'Проверяем и распаковываем…' : 'Загрузка Kivox ' + version,
-        busy: true,
+        message: 'Kivox ' + next.version + ' готов к запуску',
+        version: next.version,
+        ready: true,
       };
-      broadcast('sendPanel');
-    });
-    updateState = next
-      ? { message: 'Kivox ' + next.version + ' готов к запуску', version: next.version, ready: true }
-      : { message: 'Установлена последняя версия', current: true };
+    else
+      updateState = {
+        message: 'Доступен Kivox ' + next.version,
+        version: next.version,
+        size: next.size,
+        available: true,
+      };
   } catch {
     updateState = {
-      message: updateState.version
-        ? 'Не удалось скачать обновление. Повторите попытку.'
-        : 'Проверка не удалась. Повторим позже.',
-      version: updateState.version,
       failed: true,
+      message: download
+        ? 'Не удалось скачать обновление. Проверьте версию ещё раз.'
+        : 'Проверка не удалась. Повторите позже.',
+    };
+  } finally {
+    checking = false;
+    broadcast('sendPanel');
+  }
+}
+
+async function rollback(window) {
+  if (!updater || checking || managing || updateState.ready) return;
+  const previous = versionStorage.previous;
+  const version = previous?.version || release.previous;
+  if (!version) return;
+  checking = true;
+  const before = updateState;
+  updateState = { busy: true, message: 'Подтверждение отката…' };
+  broadcast('sendPanel');
+  try {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: 'Вернуться к Kivox ' + version + '?',
+      detail:
+        (previous ? '' : 'Сборка будет скачана с GitHub. ') +
+        'Браузер перезапустится. Сохраните работу во вкладках. В старой версии могут отсутствовать исправления безопасности и действовать автоматические загрузки обновлений.',
+      buttons: ['Отмена', 'Откатить и перезапустить'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response !== 1) {
+      updateState = before;
+      return;
+    }
+    updateState = { busy: true, message: 'Подготовка отката…' };
+    broadcast('sendPanel');
+    const exe = await updater.rollback(version, release.previous, updateProgress);
+    app.relaunch({ execPath: exe, args: [] });
+    app.quit();
+  } catch {
+    updateState = {
+      failed: true,
+      message: 'Не удалось выполнить откат. Проверьте доступность предыдущей версии.',
     };
   } finally {
     checking = false;
@@ -188,6 +299,21 @@ function endPrivateSession() {
 
 function configureSession(sites) {
   sites.on('will-download', trackDownload);
+  guardHttp(sites, async (origin) => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Kivox Shield',
+      message: 'Сайт использует HTTP без шифрования',
+      detail:
+        origin +
+        '\n\nДанные могут быть прочитаны или изменены в пути. Не вводите пароли и данные карты. Разрешение действует до конца сеанса для этого адреса.',
+      buttons: ['Отмена', 'Продолжить'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    return response === 1;
+  });
   sites.setPermissionRequestHandler((_wc, _p, reply) => reply(false));
   sites.setDevicePermissionHandler(() => false);
   sites.setPermissionCheckHandler(() => false);
@@ -356,13 +482,17 @@ function launch(privateWindow = false) {
         return {
           ...list,
           entries:
-            panelName === 'passwords' ? list.entries.filter((x) => x.origin === origin) : list.entries,
+            panelName === 'passwords'
+              ? list.entries.filter((x) => x.origin === origin)
+              : list.entries,
           enabled: passwords.enabled,
           origin: matchesSite() ? origin : null,
           offer: !!owner.offer,
         };
       } catch {
-        return { error: 'Проверьте, что форма входа открыта и системное хранилище разблокировано.' };
+        return {
+          error: 'Проверьте, что форма входа открыта и системное хранилище разблокировано.',
+        };
       } finally {
         busy = false;
       }
@@ -374,7 +504,7 @@ function launch(privateWindow = false) {
         owner.error ? null : site,
         () => layer?.webContents === wc && owner === current(),
         engine,
-        owner.private,
+        owner.translator,
       );
 
     wc.ipc.handle('library', (event, action, data) => {
@@ -419,15 +549,38 @@ function launch(privateWindow = false) {
       page: current()?.error ? '' : current()?.view?.webContents.getURL() || '',
       update: updateState,
       versionStorage,
+      scanner: scanner?.name,
+      canUpdate: !!updater,
+      translation: current()?.translator?.status,
     });
   }
+  function switchPanel(next) {
+    if (!layer) return showPanel(next);
+    const previous = layer;
+    previous.next = next === panelName ? null : next;
+    if (previous.closing) return;
+    previous.closing = true;
+    previous.webContents.send('leaving');
+    setTimeout(() => {
+      if (layer !== previous) return;
+      hidePanel();
+      if (previous.next) showPanel(previous.next);
+    }, 140);
+  }
+
   function showPanel(name) {
     const openUpdates = name === 'updates';
     if (openUpdates) name = 'settings';
     if (
-      !['downloads', 'settings', 'history', 'bookmarks', 'engines', 'translate', 'passwords'].includes(
-        name,
-      ) ||
+      ![
+        'downloads',
+        'settings',
+        'history',
+        'bookmarks',
+        'engines',
+        'translate',
+        'passwords',
+      ].includes(name) ||
       layer
     )
       return;
@@ -444,6 +597,7 @@ function launch(privateWindow = false) {
     view.setBackgroundColor('#00000000');
     const wc = view.webContents;
     bindPanel(wc);
+    wc.on('before-input-event', shortcuts);
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('render-process-gone', () => {
@@ -497,7 +651,12 @@ function launch(privateWindow = false) {
       }
       info.paused = item.isPaused();
       info.resumable = item.canResume();
-    } else if (command === 'reveal' && info.state === 'completed' && entry.path) {
+    } else if (
+      command === 'reveal' &&
+      info.state === 'completed' &&
+      entry.path &&
+      !['scanning', 'isolated', 'suspect'].includes(info.scan)
+    ) {
       shell.showItemInFolder(entry.path);
     } else if (command === 'remove') downloads.delete(id);
     sendDownloads();
@@ -513,6 +672,7 @@ function launch(privateWindow = false) {
         private: tab.private,
         privateWindow,
         offer: !!tab.offer,
+        translation: tab.translator?.status,
         bookmarked: !!tab.url && library.has(tab.url),
         title: tab.title,
         favicon: tab.favicon,
@@ -527,7 +687,7 @@ function launch(privateWindow = false) {
   function fitPage() {
     const [width, height] = window.getContentSize();
     current()?.view?.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
-    layer?.setBounds({ x: 0, y: 0, width, height });
+    layer?.setBounds({ x: 0, y: BAR, width, height: Math.max(1, height - BAR) });
   }
 
   function layout() {
@@ -544,6 +704,7 @@ function launch(privateWindow = false) {
   }
 
   function newTab(url, isPrivate = privateWindow) {
+    if (layer) hidePanel();
     const previous = active;
     active = ++serial;
     tabs.set(active, {
@@ -629,6 +790,16 @@ function launch(privateWindow = false) {
         },
       });
       const wc = tab.view.webContents;
+      tab.translator = pageTranslator(
+        wc,
+        engine,
+        () => {
+          if (tab !== current()) return;
+          send();
+          if (panelName === 'translate') sendPanel();
+        },
+        tab.private,
+      );
       if (!tab.private) bindPasswordForm(tab, wc);
       for (const event of ['will-navigate', 'will-redirect']) {
         wc.on(event, (e, target) => {
@@ -647,7 +818,8 @@ function launch(privateWindow = false) {
         const task = ++iconTask;
         siteIcon(wc, candidates)
           .then((png) => {
-            if (!png || task !== iconTask || wc.isDestroyed() || tab.view?.webContents !== wc) return;
+            if (!png || task !== iconTask || wc.isDestroyed() || tab.view?.webContents !== wc)
+              return;
             tab.favicon = png;
             if (!tab.private) library.setFavicon(tab.visitId, png);
             send();
@@ -666,7 +838,8 @@ function launch(privateWindow = false) {
       });
       for (const event of ['did-navigate', 'did-navigate-in-page']) {
         wc.on(event, (_, url, mainFrame) => {
-          if (tab.view?.webContents !== wc || (event === 'did-navigate-in-page' && !mainFrame)) return;
+          if (tab.view?.webContents !== wc || (event === 'did-navigate-in-page' && !mainFrame))
+            return;
           if (event === 'did-navigate') {
             iconTask++;
             iconRequested = false;
@@ -680,7 +853,10 @@ function launch(privateWindow = false) {
       }
       wc.on('did-fail-load', (_, code, description, failedURL, mainFrame) => {
         if (mainFrame && code !== -3) {
-          tab.error = description;
+          tab.error =
+            code === -20
+              ? 'Переход заблокирован. Проверьте адрес и безопасность соединения.'
+              : description;
           tab.url = failedURL;
           layout();
         }
@@ -699,20 +875,33 @@ function launch(privateWindow = false) {
     const key = (input.code?.match(/^Key([A-Z])$/)?.[1] || input.key).toLowerCase();
     const panelKeys = { h: 'history', j: 'downloads', b: 'bookmarks' };
     if (
-      !['t', 'w', 'l', 'r', 'd', 'n', 's', 'p', '+', '=', '-', '0', ...Object.keys(panelKeys)].includes(
-        key,
-      )
+      ![
+        't',
+        'w',
+        'l',
+        'r',
+        'd',
+        'n',
+        's',
+        'p',
+        '+',
+        '=',
+        '-',
+        '0',
+        ...Object.keys(panelKeys),
+      ].includes(key)
     )
       return;
     event.preventDefault();
-    if (layer) return;
-    if (panelKeys[key]) showPanel(panelKeys[key]);
+    if (panelKeys[key]) return switchPanel(panelKeys[key]);
+    if (layer) hidePanel();
     if (key === 'd') toggleBookmark();
     if (key === 'n') input.shift ? newTab(null, true) : launch();
     if (key === 't') newTab();
     if (key === 's') tools.save();
     if (key === 'p') tools.print();
-    if (['+', '=', '-', '0'].includes(key)) tools.changeZoom(key === '0' ? 0 : key === '-' ? -1 : 1);
+    if (['+', '=', '-', '0'].includes(key))
+      tools.changeZoom(key === '0' ? 0 : key === '-' ? -1 : 1);
     if (key === 'w') closeTab(active);
     if (key === 'l') {
       window.webContents.focus();
@@ -726,7 +915,15 @@ function launch(privateWindow = false) {
   }
 
   function handleAction(event, name, data) {
-    if (layer && event.sender === layer.webContents && event.senderFrame === event.sender.mainFrame) {
+    if (
+      layer &&
+      event.sender === layer.webContents &&
+      event.senderFrame === event.sender.mainFrame
+    ) {
+      if (name === 'leave') {
+        if (!layer.closing) switchPanel(null);
+        return;
+      }
       if (name === 'dismiss') {
         hidePanel();
         return;
@@ -740,6 +937,8 @@ function launch(privateWindow = false) {
       }
 
       if (name === 'download' && panelName === 'downloads') controlDownload(data);
+      if (name === 'clearQuarantine' && panelName === 'downloads' && !current()?.private)
+        clearQuarantine(window);
       if (name === 'openSaved' && ['history', 'bookmarks'].includes(panelName) && webURL(data)) {
         hidePanel();
         visit(data);
@@ -776,6 +975,8 @@ function launch(privateWindow = false) {
         if (name === 'measureVersions') manageVersions(false);
         if (name === 'cleanVersions') manageVersions(true);
         if (name === 'checkUpdates') checkUpdates();
+        if (name === 'downloadUpdate') checkUpdates(true);
+        if (name === 'rollback') rollback(window);
         if (name === 'restart' && updateState.ready) {
           app.relaunch();
           app.quit();
@@ -789,6 +990,13 @@ function launch(privateWindow = false) {
       event.senderFrame !== window.webContents.mainFrame
     )
       return;
+    if (
+      layer &&
+      ['new', 'close', 'select', 'home', 'private', 'visit', 'back', 'forward', 'reload'].includes(
+        name,
+      )
+    )
+      hidePanel();
     const history = current()?.view?.webContents.navigationHistory;
     switch (name) {
       case 'state':
@@ -797,7 +1005,7 @@ function launch(privateWindow = false) {
         sendDownloads();
         break;
       case 'panel':
-        showPanel(data);
+        switchPanel(data);
         break;
       case 'appearance':
         if (appearance) applyAppearance();
@@ -861,6 +1069,7 @@ function launch(privateWindow = false) {
           view = tab.view;
         Object.assign(tab, {
           view: null,
+          translator: null,
           offer: false,
           visitId: null,
           favicon: null,
@@ -873,7 +1082,8 @@ function launch(privateWindow = false) {
         break;
       }
       case 'visit':
-        if (typeof data?.text === 'string') visit(destination(data.text, data.engine, data.searchOnly));
+        if (typeof data?.text === 'string')
+          visit(destination(data.text, data.engine, data.searchOnly));
         break;
     }
   }
@@ -921,6 +1131,7 @@ app.whenReady().then(() => {
       return;
     }
     // No other instance can be writing to a staging directory after we acquire the lock.
+    updater.reactivate(app.getVersion()).catch(() => {});
     updater.removeInterruptedDownloads().catch(() => {});
     app.on('second-instance', () => {
       const window = BrowserWindow.getAllWindows()[0];

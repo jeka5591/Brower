@@ -16,7 +16,7 @@ const section = {
   settings: '#settingsPage',
   history: '#library',
   bookmarks: '#library',
-  downloads: '#transfers',
+  downloads: '#downloadPage',
 };
 document.body.dataset.panel = kind;
 if (kind === 'passwords') {
@@ -28,7 +28,13 @@ if (kind === 'engines') {
 }
 $('#heading').textContent = titles[kind];
 $(section[kind]).hidden = false;
-$('#dismiss').onclick = () => panel.close();
+const leave = () => api.action('leave');
+$('#dismiss').onclick = leave;
+panel.oncancel = (event) => {
+  event.preventDefault();
+  leave();
+};
+api.onLeaving(() => panel.classList.add('leaving'));
 panel.onclose = () => api.action('dismiss');
 panel.onclick = (event) => {
   if (event.target !== panel) return;
@@ -39,7 +45,7 @@ panel.onclick = (event) => {
     event.clientY < rect.top ||
     event.clientY > rect.bottom
   )
-    panel.close();
+    leave();
 };
 panel.showModal();
 
@@ -49,7 +55,10 @@ api.onPanel((state) => {
   panelState = state;
   document.body.classList.toggle('matte', state.appearance?.glass === 'matte');
   if (kind !== 'settings') {
-    if (initialized) return;
+    if (initialized) {
+      if (kind === 'translate') renderTranslation?.(state.translation);
+      return;
+    }
     initialized = true;
     Object.assign(prefs, state.appearance);
     if (kind === 'engines') {
@@ -57,6 +66,11 @@ api.onPanel((state) => {
       $('#topEngines button[aria-pressed=true]').focus({ focusVisible: false });
     }
     if (kind === 'translate') translator(state.page);
+    if (kind === 'downloads') {
+      $('#scannerName').textContent = state.scanner || 'Сканер недоступен';
+      $('#emptyQuarantine').hidden = state.privateTab || state.scanner === 'Microsoft Defender';
+      $('#emptyQuarantine').onclick = () => api.action('clearQuarantine');
+    }
     if (kind === 'passwords') showPasswords();
     return;
   }
@@ -67,13 +81,10 @@ api.onPanel((state) => {
     settings();
     const release = state.release;
     $('#changesTitle').textContent = 'Что нового в ' + release.version;
-    $('#plansTitle').textContent = 'В планах на ' + release.next;
-    for (const key of ['changes', 'plans']) {
-      for (const text of release[key]) {
-        const li = document.createElement('li');
-        li.textContent = text;
-        $('#' + key).append(li);
-      }
+    for (const text of release.changes) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      $('#changes').append(li);
     }
     if (state.openUpdates) $('#updates').click();
   }
@@ -83,6 +94,20 @@ api.onPanel((state) => {
 function renderStorage({ busy, failed, bytes: size, removed, previous } = {}) {
   $('#oldSize').textContent = size == null ? '' : bytes(size) + ' к очистке';
   $('#cleanVersions').disabled = !!busy || !size;
+  const rollback = $('#rollback');
+  const fallback = panelState.release.previous;
+  rollback.disabled =
+    !!busy ||
+    !!panelState.update.busy ||
+    !!panelState.update.ready ||
+    (!previous && !fallback) ||
+    !panelState.canUpdate;
+  rollback.textContent = previous
+    ? 'Откатить до ' + previous.version
+    : fallback
+      ? 'Скачать и откатить до ' + fallback
+      : 'Нет предыдущей версии';
+  rollback.onclick = () => api.action('rollback');
   const messages = [];
   if (busy) messages.push('Проверяем файлы…');
   else if (failed) messages.push('Не удалось обработать все файлы. Повторите позже.');
@@ -94,7 +119,7 @@ function renderStorage({ busy, failed, bytes: size, removed, previous } = {}) {
 }
 function renderUpdate(state) {
   const u = state.update,
-    card = $('.version');
+    card = $('#updatesBody .version');
   const phase = u.ready
     ? 'ready'
     : u.current
@@ -126,10 +151,15 @@ function renderUpdate(state) {
   $('#version').textContent = 'Kivox ' + state.version;
   $('#updateStatus').textContent = state.update.message;
   const button = $('#update');
-  button.disabled = !!state.update.busy;
+  button.disabled = !!state.update.busy || state.canUpdate === false;
   button.hidden = !!state.update.busy;
-  button.textContent = state.update.ready ? 'Перезапустить' : 'Проверить';
-  button.onclick = () => api.action(state.update.ready ? 'restart' : 'checkUpdates');
+  button.textContent = u.ready
+    ? 'Перезапустить'
+    : u.available
+      ? 'Скачать · ' + bytes(u.size)
+      : 'Проверить';
+  button.onclick = () =>
+    api.action(u.ready ? 'restart' : u.available ? 'downloadUpdate' : 'checkUpdates');
 }
 if (kind === 'history' || kind === 'bookmarks') showLibrary();
 

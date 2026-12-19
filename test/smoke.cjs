@@ -113,6 +113,15 @@ async function run() {
   await until(async () => (await top('#clock')) > clockTop);
   assert.equal(await top('#search'), searchTop);
   await press('#reset');
+  await press('#surfaces button:first-child');
+  await until(() => js("!document.body.classList.contains('matte')"));
+  const settingsView = panel();
+  await click('#expand');
+  await pause(120);
+  assert.equal(panel(), settingsView);
+  if (firstWindow.isMaximized()) await click('#expand');
+  await open('downloads');
+  await until(() => panelJs("!!$('#scannerName').textContent"));
   await dismiss();
   await open('settings');
   await dismiss();
@@ -123,6 +132,11 @@ async function run() {
   );
   assert.ok(await js("JSON.parse(localStorage.getItem('kivox.appearance')).engine==='Google'"));
   await click('#shortcuts .shortcut:last-child button');
+  assert.ok(
+    await js(
+      "$('#shortcut').matches('.glass[open]') && getComputedStyle($('#shortcut')).backdropFilter.includes('blur')",
+    ),
+  );
   const png = fs.readFileSync(path.join(__dirname, '../assets/icon.png')).toString('base64');
   await js(`(() => {
     const input=document.querySelector('#logo');
@@ -192,12 +206,15 @@ async function run() {
   };
   try {
     await until(() => !guest().isLoading());
-    await guest().executeJavaScript(`(() => {
+    await guest().executeJavaScript(
+      `(() => {
       const link = document.createElement('a');
       link.href = '/warning';
       link.download = 'sample.cmd';
       link.click();
-    })()`, true);
+    })()`,
+      true,
+    );
     await until(() => warning);
     assert.equal(warning.defaultId, 0);
     assert.match(warning.detail, /sample\.cmd/);
@@ -225,35 +242,7 @@ async function run() {
   await open('translate');
   await until(() => panelJs("document.querySelector('#sourceURL').textContent.startsWith('http')"));
   assert.equal(await panelJs("$('#targetLang').options.length"), 12);
-  async function phrase(text) {
-    const sample = await panelJs(`(async () => {
-      const field = $('#translationText');
-      field.value = ${JSON.stringify(text)};
-      field.dispatchEvent(new Event('input'));
-      const before = performance.now();
-      await $('#startTranslation').onclick();
-      return { result: $('#translated').textContent, ms: Math.round(performance.now() - before) };
-    })()`);
-    assert.match(sample.result, /[А-Яа-я]/);
-    return sample.ms;
-  }
-  console.log('Cold translation (ms):', await phrase('Good morning!'));
-  await dismiss();
-  await open('translate');
-  await until(() => panelJs("!!$('#startTranslation').onclick"));
-  const times = [];
-  for (const text of [
-    'Good evening!',
-    'How are you?',
-    'See you soon!',
-    'Thank you!',
-    'Hello world!',
-  ])
-    times.push(await phrase(text));
-  console.log('Warm translations (ms):', times);
-  await panelJs(
-    "$('#translationText').value=''; $('#translationText').dispatchEvent(new Event('input'))",
-  );
+  assert.ok(await panelJs("!$('#translationText') && !$('#translated')"));
   await site.executeJavaScript(`
     const extra = document.createElement('div');
     extra.id = 'extra';
@@ -262,6 +251,10 @@ async function run() {
     document.body.append(extra);
   `);
   await press('#startTranslation');
+  await until(() => js("$('#translate').classList.contains('translating')"));
+  await open('downloads');
+  assert.equal(children().at(-1).getBounds().y, 94);
+  await open('translate');
   await until(() => panelJs("$('#translationProgress progress').value > 0"));
   assert.ok(await panelJs("!$('#translationProgress').hidden"));
   assert.ok(
@@ -282,7 +275,19 @@ async function run() {
     await site.executeJavaScript("document.querySelector('#extra p').textContent"),
     'Site changed',
   );
-  await site.executeJavaScript("document.querySelector('#extra').remove()");
+  await site.executeJavaScript(`
+    extra.remove();
+    const many = document.createElement('div');
+    many.innerHTML = '<p>What a beautiful day in this city!</p>'.repeat(2000)
+      + '<p id="last">Good morning!</p>';
+    document.body.append(many);
+    const host = document.createElement('section');
+    document.body.append(host);
+    host.attachShadow({mode:'open'}).innerHTML = '<p>Good morning!</p>';
+    const childFrame = document.createElement('iframe');
+    document.body.append(childFrame);
+    childFrame.contentDocument.body.innerHTML = '<b>Good morning!</b>';
+  `);
   await press('#startTranslation');
   await until(() => panel() === site);
   assert.match(await site.executeJavaScript("document.querySelector('p').textContent"), /[А-Яа-я]/);
@@ -290,6 +295,17 @@ async function run() {
     await site.executeJavaScript("document.querySelector('textarea').value"),
     'Never translate this',
   );
+  assert.match(
+    await site.executeJavaScript("document.querySelector('#last').textContent"),
+    /[А-Яа-я]/,
+  );
+  assert.match(await site.executeJavaScript('host.shadowRoot.textContent'), /[А-Яа-я]/);
+  assert.match(
+    await site.executeJavaScript('childFrame.contentDocument.body.textContent'),
+    /[А-Яа-я]/,
+  );
+  await site.executeJavaScript("many.append(document.createTextNode('Welcome home!'))");
+  await until(() => site.executeJavaScript('/[А-Яа-я]/.test(many.lastChild.data)'));
   await open('translate');
   await until(() => panelJs("!document.querySelector('#restorePage').hidden"));
   await press('#restorePage');
@@ -298,10 +314,55 @@ async function run() {
     await site.executeJavaScript("document.querySelector('p').textContent"),
     'Hello world!',
   );
+  assert.equal(await site.executeJavaScript('many.lastChild.data'), 'Welcome home!');
+  const engine = require('../translation').TranslationEngine.prototype;
+  const originalRun = engine.run;
+  let calls = 0;
+  engine.run = function (...args) {
+    calls++;
+    return originalRun.apply(this, args);
+  };
+  await open('translate');
+  await until(() => panelJs("!$('#startTranslation').disabled"));
+  await press('#startTranslation');
+  await until(() => panel() === site);
+  assert.equal(calls, 0);
+  engine.run = originalRun;
+  assert.match(await site.executeJavaScript('many.lastChild.data'), /[А-Яа-я]/);
+  await open('translate');
+  await until(() => panelJs("!$('#restorePage').hidden"));
+  await press('#restorePage');
+  await until(() => panel() === site);
+  assert.equal(
+    await site.executeJavaScript('childFrame.contentDocument.body.textContent'),
+    'Good morning!',
+  );
+  await site.executeJavaScript('many.remove(); host.remove(); childFrame.remove()');
+  await open('translate');
+  await until(() => panelJs("!$('#startTranslation').disabled"));
+  await press('#startTranslation');
+  await until(() => panel() === site);
+  await site.loadURL(url + 'two');
+  await until(() =>
+    site.executeJavaScript("/[А-Яа-я]/.test(document.querySelector('p').textContent)"),
+  );
+  await open('translate');
+  await until(() => panelJs("!$('#restorePage').hidden"));
+  await press('#restorePage');
+  await until(() => panel() === site);
+  await site.loadURL(url);
+  await site.executeJavaScript('window.scrollTo(0,500);window.testState=42');
   await open('settings');
   await press('#updates');
-  assert.equal(await panelJs("$('#changesTitle').textContent"), 'Что нового в ' + require('../release.json').version);
-  assert.ok(await panelJs("$('#plans li') !== null"));
+  assert.equal(
+    await panelJs("$('#changesTitle').textContent"),
+    'Что нового в ' + require('../release.json').version,
+  );
+  assert.ok(await panelJs("!$('#plans')"));
+  await panelJs(
+    "renderUpdate({version:'0.6.0',update:{available:true,version:'0.6.1',size:1048576,message:'Доступно'}})",
+  );
+  assert.match(await panelJs("$('#update').textContent"), /Скачать/);
   await panelJs("renderStorage({bytes:1048576, previous:{version:'0.5.1', bytes:2097152}})");
   assert.ok(
     await panelJs("!$('#cleanVersions').disabled && $('#oldSize').textContent.includes('1 МБ')"),
@@ -377,6 +438,9 @@ async function run() {
     ),
   );
   assert.equal(fs.readFileSync(target, 'utf8'), 'Kivox test');
+  await until(() =>
+    panelJs("!!$('#transfers [data-scan]') && !$('#transfers [data-scan=scanning]')"),
+  );
   await panelJs("document.querySelector('#transfers button:last-child').click()");
   await until(() => panelJs("!document.querySelector('.transfer')"));
   assert.ok(fs.existsSync(target));

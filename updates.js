@@ -54,10 +54,11 @@ class Updater {
     this.fetch = fetcher;
     this.target = target();
   }
-  installed(version) {
+  installed(version, flag = '.ready') {
+    if (!versionPattern.test(version)) return false;
     const dir = path.join(this.root, version);
     const exe = path.join(dir, this.target.executable);
-    const marker = path.join(dir, '.ready');
+    const marker = path.join(dir, flag);
     try {
       fs.accessSync(exe, fs.constants.X_OK);
       return (
@@ -98,8 +99,9 @@ class Updater {
   async manageVersions(clean, launchPaths = []) {
     const info = { bytes: 0, removed: 0, failed: false };
     const entries = await this.updateDirectories();
+    const managed = (version) => this.installed(version) || this.installed(version, '.held');
     const older = entries
-      .filter((e) => e.isDirectory() && newer(this.version, e.name) && this.installed(e.name))
+      .filter((e) => e.isDirectory() && newer(this.version, e.name) && managed(e.name))
       .map((e) => e.name)
       .sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0));
     // On Windows a launcher may use an 8.3 alias. Compare both the supplied
@@ -121,7 +123,7 @@ class Updater {
         info.previous = { version, bytes };
         continue;
       }
-      if (clean && this.installed(version)) {
+      if (clean && managed(version)) {
         try {
           await disk.rm(dir, { recursive: true, maxRetries: 2 });
           info.removed += bytes;
@@ -142,11 +144,11 @@ class Updater {
       }
     }
   }
-  async check(progress) {
-    const existing = this.ready();
-    if (existing) return existing;
+  async lookup(previous) {
+    if (previous && !newer(this.version, previous)) throw Error('Invalid rollback version');
+    const endpoint = previous ? 'tags/v' + previous : 'latest';
     const response = await this.fetch(
-      'https://api.github.com/repos/' + repository + '/releases/latest',
+      'https://api.github.com/repos/' + repository + '/releases/' + endpoint,
       {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Kivox/' + this.version },
         signal: AbortSignal.timeout(30000),
@@ -156,7 +158,7 @@ class Updater {
     const release = await response.json();
     if (release.draft || release.prerelease || !release.tag_name?.startsWith('v')) return null;
     const version = release.tag_name.slice(1);
-    if (!newer(version, this.version)) return null;
+    if (previous ? previous !== version : !newer(version, this.version)) return null;
     const asset = release.assets.find(
       (item) => item.name === this.target.asset && item.state === 'uploaded',
     );
@@ -176,6 +178,60 @@ class Updater {
       asset.size > 536870912
     )
       throw Error('Release asset unavailable');
+    return { version, asset, url };
+  }
+  async check() {
+    const ready = this.ready();
+    if (ready) return ready;
+    const candidate = await this.lookup();
+    if (!candidate) return null;
+    return { version: candidate.version, size: candidate.asset.size };
+  }
+  async download(expected, progress) {
+    const existing = this.ready();
+    if (existing) return existing;
+    const candidate = await this.lookup();
+    if (!candidate || candidate.version !== expected) throw Error('Release changed');
+    await this.install(candidate, progress);
+    return this.ready();
+  }
+  async reactivate(version) {
+    if (!this.installed(version, '.held')) return;
+    const dir = path.join(this.root, version);
+    await disk.rename(path.join(dir, '.held'), path.join(dir, '.ready'));
+  }
+  async rollback(version, fallback, progress) {
+    if (this.ready() || !newer(this.version, version)) throw Error('Invalid rollback');
+    const { previous } = await this.manageVersions(false);
+    if (previous) {
+      if (previous.version !== version) throw Error('Rollback version changed');
+      await this.reactivate(version);
+    } else {
+      if (version !== fallback) throw Error('Unknown rollback');
+      const candidate = await this.lookup(version);
+      if (!candidate) throw Error('Previous release unavailable');
+      await this.install(candidate, progress);
+    }
+    const dir = path.join(this.root, version);
+    const exe = path.join(dir, this.target.executable);
+    if (!this.installed(version) || !contains(await disk.realpath(dir), await disk.realpath(exe)))
+      throw Error('Invalid previous installation');
+    // Older launchers select the highest .ready version. Retain the current
+    // files but withdraw its marker so the older process stays on that build.
+    if (this.installed(this.version)) {
+      const current = path.join(this.root, this.version);
+      await disk.rename(path.join(current, '.ready'), path.join(current, '.held'));
+    }
+    return exe;
+  }
+  async install({ version, asset, url }, progress) {
+    await this.updateDirectories();
+    if (this.installed(version, '.held')) {
+      const held = await disk.readFile(path.join(this.root, version, '.held'), 'utf8');
+      if (held !== asset.digest) throw Error('Release changed');
+      await this.reactivate(version);
+      return;
+    }
     progress?.(version, 0);
     await fsp.mkdir(this.root, { recursive: true });
     const work = await fsp.mkdtemp(path.join(this.root, '.stage-'));
@@ -217,7 +273,6 @@ class Updater {
       await fsp.access(exe, fs.constants.X_OK);
       await fsp.writeFile(path.join(bundle, '.ready'), asset.digest);
       await fsp.rename(bundle, path.join(this.root, version));
-      return this.ready();
     } finally {
       await fsp.rm(work, { recursive: true, force: true });
     }

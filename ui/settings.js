@@ -73,7 +73,7 @@ function settings() {
     button.onclick = () => api.action('tool', button.dataset.tool);
   }
   function sizePreview() {
-    preview.style.aspectRatio = innerWidth + '/' + Math.max(1, innerHeight - 94);
+    preview.style.aspectRatio = innerWidth + '/' + Math.max(1, innerHeight);
   }
   window.addEventListener('resize', sizePreview);
   sizePreview();

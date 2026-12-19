@@ -505,7 +505,8 @@ dialog {
   width: 370px;
 }
 #panel {
-  margin: 94px 12px auto auto;
+  margin: 0 12px auto auto;
+  max-height: calc(100dvh - 16px);
   width: min(415px, calc(100vw - 24px));
   animation: open 0.16s ease-out;
 }
@@ -1140,7 +1141,7 @@ main:has(#searchAlert:not([hidden])) #date {
 }
 body[data-panel='engines'] #panel {
   position: fixed;
-  inset: 94px auto auto 162px;
+  inset: 0 auto auto 162px;
   margin: 0;
   padding: 6px;
   width: 210px;
@@ -1235,7 +1236,6 @@ body:not(.matte)[data-panel='engines'] #panel {
   margin: 10px 0 14px;
   overflow-wrap: anywhere;
 }
-#translator textarea,
 #translator select {
   color: var(--fg);
   font: inherit;
@@ -1243,12 +1243,6 @@ body:not(.matte)[data-panel='engines'] #panel {
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 10px;
-}
-#translator textarea {
-  width: 100%;
-  resize: vertical;
-  margin-top: 12px;
-  line-height: 1.6;
 }
 #translator select {
   padding: 6px 12px;
@@ -1506,31 +1500,6 @@ body:not(.matte)[data-panel='engines'] #panel {
   height: 38px;
   font-size: 13px;
 }
-#translationText {
-  max-height: 28vh;
-}
-.translationResult {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  background: #fff1;
-  padding: 12px 8px 12px 14px;
-  border-radius: 13px;
-  margin-top: 6px;
-}
-#translated {
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.6;
-  max-height: 26vh;
-  overflow: auto;
-  flex: 1;
-}
-#copyText {
-  padding: 6px;
-  height: 28px;
-}
 #sourceURL {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1627,3 +1596,66 @@ body:not(.matte)[data-panel='engines'] #panel {
 }
 .releaseNotes li + li { margin-top: 6px; }
 .releaseNotes ul:last-child { margin-bottom: 0; }
+
+#panel.leaving {
+  animation: panelOut .14s ease-in both;
+  pointer-events: none;
+  transform-origin: top right;
+}
+@keyframes panelOut {
+  to { opacity: 0; transform: translateY(-7px) scale(.98); }
+}
+body:not(.matte) #shortcut {
+  border-color: #ffffff52;
+  background: linear-gradient(132deg, #ffffff24, transparent 33%, #ffffff08 72%, #ffffff1a), #1010148f;
+  backdrop-filter: url(#lens) blur(22px) saturate(1.6);
+  box-shadow: inset 1px 1px 2px #fff5, inset -1px -3px 6px #fff2, 0 22px 65px #0007;
+}
+#translate { position: relative; }
+#translate.translated { color: #8de6bd; }
+#translate.translating::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border: 2px solid #ffffff25;
+  border-top-color: #b7e5ff;
+  border-right-color: #b7e5ff;
+  border-radius: 50%;
+  animation: checking .85s linear infinite;
+}
+#restorePage, #rollback {
+  width: 100%;
+  margin-top: 12px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel.leaving, #translate.translating::after { animation: none; }
+}
+.shieldCard .row { justify-content: space-between; flex-wrap: wrap; }
+#shield { width: 31px; padding: 0; flex-shrink: 0; }
+#scannerName { font-size: 12px; color: var(--muted); }
+#emptyQuarantine { margin-top: 10px; height: 29px; }
+#shield[data-scan="clean"], .summary [data-scan="clean"] { color: #85ddb0; }
+#shield[data-scan="scanning"], .summary [data-scan="scanning"] { color: #acd8ff; }
+#shield:is([data-scan="unavailable"],[data-scan="failed"]),
+.summary :is([data-scan="unavailable"],[data-scan="failed"]) { color: #ffcd89; }
+#shield:is([data-scan="suspect"],[data-scan="isolated"]),
+.summary :is([data-scan="suspect"],[data-scan="isolated"]) { color: #ff9a94; }
+#httpWarning {
+  border-radius: 12px;
+  padding: 3px 8px;
+  background: #ed92331c;
+  box-shadow: inset 0 0 0 1px #ffbd7330;
+  font-weight: 700;
+}
+#urlform:has(#httpWarning:not([hidden])) { box-shadow: inset 0 0 0 1px #efa34d88; }
+@media (max-width: 860px) {
+  #httpWarning { font-size: 0; }
+  #httpWarning::before { content: 'HTTP'; font-size: 11px; }
+  nav button[data-icon], #shield { width: 27px; }
+  #urlform { margin-inline: 3px; padding: 0 5px; gap: 2px; }
+}
+.shieldCard { margin: 0 0 14px; }
+#transfers p { padding: 5px 0; }

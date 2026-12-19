@@ -26,172 +26,91 @@ function detectLanguage(text, lang) {
   return 'en';
 }
 
+let renderTranslation;
 async function translator(page) {
-  const field = $('#translationText'),
-    start = $('#startTranslation'),
+  const start = $('#startTranslation'),
     hint = $('#translationHint');
   const source = $('#fromLang'),
     target = $('#targetLang'),
     swap = $('#swapLang');
-  const output = $('#translated'),
-    restore = $('#restorePage'),
-    urlLabel = $('#sourceURL');
+  const restore = $('#restorePage'),
+    progress = $('#translationProgress');
+  const cancel = $('#cancelTranslation'),
+    bar = progress.querySelector('progress');
+  $('#sourceURL').textContent = page;
   for (const option of target.options) source.append(option.cloneNode(true));
-  let info;
-  try {
-    info = await api.translation('inspect');
-  } catch {}
+  const info = page && (await api.translation('inspect').catch(() => null));
   if (!info) {
-    hint.textContent = 'Страница изменилась. Откройте переводчик ещё раз.';
+    hint.textContent = 'Откройте страницу сайта, чтобы перевести её.';
+    for (const node of [source, target, swap]) node.disabled = true;
+    start.hidden = true;
     return;
   }
-  if (info.selection) field.value = info.selection;
-  const auto = () =>
-    field.value.trim() ? detectLanguage(field.value) : detectLanguage(info.sample || '', info.lang);
-  if (auto() === 'ru') target.value = 'en';
-  urlLabel.textContent = page;
-  let models, missing;
-  function update() {
-    const text = field.value.trim();
-    const from = source.value === 'auto' ? auto() : source.value,
-      to = target.value;
-    source.options[0].textContent = 'Авто · ' + from.toUpperCase();
-    urlLabel.hidden = !page || !!text;
-    output.parentElement.hidden = !output.textContent;
-    restore.hidden = !info.translated;
-    start.hidden = !!info.translated && !text;
-    start.disabled = from === to || (!text && !page);
-    const action = text || !page ? 'Перевести текст' : 'Перевести страницу';
-    models =
-      from === 'en' || to === 'en'
-        ? [{ from, to }]
-        : [
-            { from, to: 'en' },
-            { from: 'en', to },
-          ];
-    missing = models.reduce((sum, m) => sum + (info.missing[m.from + m.to] || 0), 0);
-    hint.textContent = start.hidden
-      ? 'Перевод применён к странице.'
-      : from === to
+  const detected = detectLanguage(info.sample, info.lang);
+  source.options[0].textContent = 'Авто · ' + detected.toUpperCase();
+  source.value = info.status.from || 'auto';
+  target.value = info.status.to || (detected === 'ru' ? 'en' : 'ru');
+  const from = () => (source.value === 'auto' ? detected : source.value);
+  let submitted = false;
+  function update(status = {}) {
+    const { busy, translated, percent } = status;
+    const locked = !!busy || !!translated;
+    for (const node of [source, target, swap]) node.disabled = locked;
+    start.hidden = locked;
+    start.disabled = from() === target.value;
+    restore.hidden = !translated || !!busy;
+    progress.hidden = !busy;
+    cancel.disabled = false;
+    if (busy) {
+      if (percent == null) bar.removeAttribute('value');
+      else bar.value = percent;
+      hint.textContent =
+        percent == null
+          ? 'Подготовка страницы…'
+          : 'Переводим · ' + percent + '% · Панель можно закрыть';
+      return;
+    }
+    if (translated) {
+      hint.textContent = 'Страница переведена. Новый текст переводится автоматически.';
+      if (submitted) leave();
+      return;
+    }
+    submitted = false;
+    const missing = (info.missing[from() + 'en'] || 0) + (info.missing['en' + target.value] || 0);
+    hint.textContent =
+      status.message ||
+      (start.disabled
         ? 'Выберите другой язык перевода.'
         : missing
-          ? 'Для первого перевода нужен пакет Mozilla (' +
+          ? 'Языковой пакет Mozilla · ' +
             Math.ceil(missing / 1048576) +
-            ' МБ). Текст останется на устройстве.'
-          : 'Локальный перевод · Текст остаётся на устройстве.';
-    start.textContent = missing && !start.disabled ? 'Скачать и перевести' : action;
+            ' МБ. Текст останется на устройстве.'
+          : 'Локальный перевод · Текст остаётся на устройстве.');
+    start.textContent = missing && !start.disabled ? 'Скачать и перевести' : 'Перевести страницу';
   }
-  function reset() {
-    output.textContent = '';
-    update();
-  }
-  let chosen = false;
-  field.oninput = source.onchange = () => {
-    if (!chosen)
-      target.value = (source.value === 'auto' ? auto() : source.value) === 'ru' ? 'en' : 'ru';
-    reset();
-  };
-  target.onchange = () => {
-    chosen = true;
-    reset();
-  };
+  source.onchange = target.onchange = () => update();
   swap.onclick = () => {
-    chosen = true;
-    const from = source.value === 'auto' ? auto() : source.value;
+    const original = from();
     source.value = target.value;
-    target.value = from;
-    if (output.textContent) field.value = output.textContent;
-    reset();
-  };
-  $('#copyText').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(output.textContent);
-      hint.textContent = 'Перевод скопирован.';
-    } catch {
-      hint.textContent = 'Выделите перевод и скопируйте вручную.';
-    }
+    target.value = original;
+    update();
   };
   restore.onclick = async () => {
-    if (await api.translation('restore').catch(() => false)) panel.close();
-    else hint.textContent = 'Откройте переводчик заново.';
+    if (await api.translation('restore')) leave();
   };
-  const progress = $('#translationProgress'),
-    bar = progress.querySelector('progress'),
-    cancel = $('#cancelTranslation');
-  let cancelled, cancellation;
   cancel.onclick = () => {
-    cancelled = true;
     cancel.disabled = true;
-    cancellation = api.translation('cancel');
+    submitted = false;
+    api.translation('cancel');
   };
   start.onclick = async () => {
-    const text = field.value.trim();
-    const controls = [start, source, target, field, swap, restore];
-    for (const node of controls) node.disabled = true;
-    let status;
-    cancelled = cancel.disabled = false;
-    cancellation = null;
-    output.textContent = '';
-    output.parentElement.hidden = start.hidden = true;
-    progress.hidden = false;
-    bar.removeAttribute('value');
-    hint.textContent = missing ? 'Загрузка языкового пакета…' : 'Подготовка перевода…';
-    try {
-      const data = text ? { texts: [text] } : await api.translation('collect');
-      if (!data?.texts.length) {
-        status = 'На странице нет доступного текста.';
-        return;
-      }
-      if (cancelled) return;
-      if (!(await api.translation('prepare', models))) throw Error();
-      for (const m of models) info.missing[m.from + m.to] = 0;
-      const total = data.texts.length;
-      let offset = 0;
-      while (offset < total) {
-        if (cancelled) return;
-        bar.value = Math.floor((100 * offset) / total);
-        hint.textContent = 'Переводим · ' + bar.value + '%';
-        // Show the first results quickly, then amortize IPC across larger batches.
-        const batch = [];
-        let size = 0;
-        while (batch.length < (offset ? 24 : 4) && offset + batch.length < total) {
-          const fragment = data.texts[offset + batch.length];
-          if (batch.length && size + fragment.length > (offset ? 2400 : 500)) break;
-          batch.push(fragment);
-          size += fragment.length;
-        }
-        const results = await api.translation('run', { models, batch });
-        if (cancelled) return;
-        if (results?.length !== batch.length) throw Error();
-        if (text) output.textContent = results[0];
-        else if (!(await api.translation('apply', { offset, results }))) throw Error();
-        offset += batch.length;
-      }
-      if (cancelled) return;
-      cancel.disabled = true;
-      bar.value = 100;
-      if (!text) {
-        if (!(await api.translation('finish'))) throw Error();
-        info.translated = true;
-        if (data.limited) status = 'Переведена часть большой страницы.';
-        else panel.close();
-      }
-    } catch {
-      if (!cancelled) await api.translation('cancel').catch(() => {});
-      status = missing
-        ? 'Не удалось загрузить пакет или выполнить перевод. Проверьте подключение и повторите.'
-        : 'Не удалось выполнить локальный перевод. Попробуйте ещё раз.';
-    } finally {
-      if (cancelled) await cancellation.catch(() => {});
-      progress.hidden = true;
-      for (const node of controls) node.disabled = false;
-      update();
-      if (cancelled) hint.textContent = 'Перевод отменён.';
-      else if (status) hint.textContent = status;
-    }
+    submitted = true;
+    start.disabled = true;
+    if (!(await api.translation('start', { from: from(), to: target.value })))
+      update({ message: 'Откройте переводчик заново.' });
   };
-  update();
-  if (!start.hidden && models.length === 1)
-    api.translation('prefetch', models[0].from + models[0].to);
-  field.focus();
+  if (!info.status.from && (from() === 'en' || target.value === 'en'))
+    api.translation('prefetch', from() + target.value);
+  renderTranslation = update;
+  update(panelState.translation || info.status);
 }

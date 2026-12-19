@@ -123,3 +123,12 @@ document.addEventListener('pointerout', (e) => {
 });
 for (const event of ['pointerdown', 'keydown', 'scroll', 'blur'])
   window.addEventListener(event, clearTip, true);
+
+const scanLabels = {
+  scanning: 'Проверяем файл…',
+  unavailable: 'Не проверен · Нужен Defender или ClamAV',
+  failed: 'Проверка не завершена. Проверьте файл вручную.',
+  suspect: 'Возможная угроза. Не открывайте файл.',
+  isolated: 'Обнаружена угроза · Перемещён в карантин',
+  clean: 'Сканер не обнаружил угроз',
+};

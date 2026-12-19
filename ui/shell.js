@@ -59,6 +59,16 @@ api.onTabs((tabs) => {
   const active = tabs.find((t) => t.active);
   if (!active) return;
   if (document.activeElement !== $('#url') || activeTab !== active.id) $('#url').value = active.url;
+  const translating = active.translation?.busy;
+  const translate = $('#translate');
+  translate.classList.toggle('translating', !!translating);
+  translate.classList.toggle('translated', !!active.translation?.translated);
+  translate.ariaLabel = translating
+    ? 'Перевод страницы · ' + (active.translation.percent ?? 0) + '%'
+    : active.translation?.translated
+      ? 'Показать оригинал страницы'
+      : 'Перевести страницу';
+  translate.title = active.translation?.message || translate.ariaLabel;
   const star = $('#star');
   $('#httpWarning').hidden = !active.url?.startsWith('http:') || !!active.error;
   star.disabled = !active.url || !!active.error;
@@ -118,7 +128,8 @@ api.onTabs((tabs) => {
       if (tab.url) label.prepend(siteLogo(tab.favicon));
       if (tab.private) label.prepend(icon('venetian-mask'));
     }
-    if (tab.active && activeTab !== tab.id) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (tab.active && activeTab !== tab.id)
+      row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   activeTab = active.id;
 });
@@ -135,8 +146,16 @@ for (const dialog of document.querySelectorAll('dialog')) {
       dialog.close();
   });
 }
+$('#shield').onclick = () => $('#downloads').click();
 let lastDownload = 0;
 api.onDownloads((list) => {
+  const shield = $('#shield');
+  const scan = ['suspect', 'isolated', 'scanning', 'failed', 'unavailable', 'clean'].find((value) =>
+    list.some((item) => item.scan === value),
+  );
+  shield.dataset.scan = scan || '';
+  shield.title = shield.ariaLabel =
+    'Kivox Shield · ' + (scan ? scanLabels[scan] : 'Проверка загрузок');
   if (list[0]?.id > lastDownload) {
     lastDownload = list[0].id;
     $('#downloads').classList.add('unread');
@@ -150,7 +169,8 @@ function resetAlert() {
 $('#query').oninput = resetAlert;
 $('#query').onblur = resetAlert;
 $('#star').onclick = () => api.action('bookmark');
-for (const id of ['minimize', 'expand', 'exit', 'private']) $('#' + id).onclick = () => api.action(id);
+for (const id of ['minimize', 'expand', 'exit', 'private'])
+  $('#' + id).onclick = () => api.action(id);
 for (const id of ['settings', 'downloads', 'history', 'bookmarks']) {
   $('#' + id).onclick = () => {
     if (id === 'downloads') $('#downloads').classList.remove('unread');
@@ -173,7 +193,9 @@ api.onUpdate((state) => {
       ? 'Доступна новая версия'
       : 'Новая версия ' + state.version;
   notice.ariaLabel = label;
-  notice.querySelector('span').textContent = state.busy ? label + ' · ' + state.percent + '%' : label;
+  notice.querySelector('span').textContent = state.busy
+    ? label + ' · ' + state.percent + '%'
+    : label;
   notice.classList.toggle('ready', !!state.ready);
 });
 api.action('state');

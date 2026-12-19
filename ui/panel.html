@@ -187,22 +187,6 @@
             <option value="ko">Корейский</option>
           </select>
         </div>
-        <textarea
-          maxlength="2000"
-          rows="4"
-          id="translationText"
-          aria-label="Текст для перевода"
-          placeholder="Введите текст для перевода"
-        ></textarea>
-        <div class="translationResult" hidden>
-          <output id="translated" dir="auto"></output
-          ><button id="copyText" aria-label="Копировать перевод">
-            <svg viewBox="0 0 24 24">
-              <rect x="8" y="8" width="12" height="13" rx="3" />
-              <path d="M15 5v-1q0-2-2-2H5q-2 0-2 2v10q0 2 2 2" />
-            </svg>
-          </button>
-        </div>
         <p id="sourceURL" class="hint"></p>
         <p id="translationHint" class="hint" role="status"></p>
         <div id="translationProgress" hidden>
@@ -212,7 +196,14 @@
         <button id="restorePage" hidden>Показать оригинал</button>
         <button disabled id="startTranslation" class="primary"></button>
       </section>
-      <section id="transfers" hidden></section>
+      <section id="downloadPage" hidden>
+        <div class="version shieldCard">
+          <div class="row"><strong>Kivox Shield</strong><span id="scannerName"></span></div>
+          <small id="scanStatus" role="status"></small>
+          <button id="emptyQuarantine" class="action" hidden>Очистить карантин</button>
+        </div>
+        <div id="transfers"></div>
+      </section>
       <section id="settingsPage" hidden>
         <button id="custom" class="sectionToggle" aria-controls="customize" aria-expanded="false">
           <i data-icon="sliders-horizontal"></i>
@@ -341,12 +332,12 @@
           <div class="version releaseNotes">
             <strong id="changesTitle"></strong>
             <ul id="changes"></ul>
-            <strong id="plansTitle"></strong>
-            <ul id="plans"></ul>
+
           </div>
           <div class="version storage">
             <div class="row"><strong>Старые версии</strong><span id="oldSize"></span></div>
             <small id="oldStatus" role="status"></small>
+            <button id="rollback" class="action" disabled>Откатить версию</button>
             <button id="cleanVersions" class="action" disabled>Очистить старые версии</button>
           </div>
         </div>

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('kivox', {
   onDownloads: (callback) => ipcRenderer.on('downloads', (_, list) => callback(list)),
   onAddress: (callback) => ipcRenderer.on('address', () => callback()),
   onUpdate: (callback) => ipcRenderer.on('updateStatus', (_, state) => callback(state)),
+  onLeaving: (callback) => ipcRenderer.on('leaving', () => callback()),
   onPanel: (callback) => ipcRenderer.on('panel', (_, state) => callback(state)),
   onWindow: (callback) => ipcRenderer.on('windowState', (_, expanded) => callback(expanded)),
   onAppearance: (callback) => ipcRenderer.on('appearance', (_, prefs) => callback(prefs)),
