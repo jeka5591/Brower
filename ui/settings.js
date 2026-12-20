@@ -2,7 +2,6 @@ function settings() {
   $('#emptyQuarantine').hidden =
     panelState.privateTab || panelState.scanner === 'Microsoft Defender';
   $('#emptyQuarantine').onclick = () => api.action('clearQuarantine');
-  $('#cleanVersions').onclick = () => api.action('cleanVersions');
   api.onIconStatus((value) => ($('#iconStatus').textContent = value));
 
   const preview = $('#preview'),
@@ -68,7 +67,6 @@ function settings() {
       else if (vaultOpen) closeVault();
       panel.scrollTop = 0;
       if (expand && toggle.id === 'updates') {
-        api.action('measureVersions');
         toggle.scrollIntoView({ block: 'start' });
       }
     };
@@ -162,7 +160,7 @@ function clearVault() {
   vaultOpen = false;
   $('#vault').removeAttribute('aria-busy');
   $('#pinForm').reset();
-  for (const id of ['pinForm', 'offerSwitch', 'savePassword', 'lockVault'])
+  for (const id of ['pinForm', 'offerSwitch', 'savePassword', 'lockVault', 'changePin'])
     $('#' + id).hidden = true;
   $('#accounts').replaceChildren();
   $('#passwordStatus').textContent = '';
@@ -178,12 +176,17 @@ api.onVaultLock(() => {
 });
 window.addEventListener('blur', () => $('#pinForm').reset());
 $('#lockVault').onclick = closeVault;
+$('#changePin').onclick = () => showPasswords($('#newPin').hidden ? 'beginChange' : 'list');
 $('#pinForm').onsubmit = (event) => {
   event.preventDefault();
-  const setup = !$('#pinConfirm').hidden;
-  const input = { pin: $('#pin').value, confirm: $('#pinConfirm').value };
+  const command = !$('#newPin').hidden ? 'change' : $('#pinConfirm').hidden ? 'unlock' : 'setup';
+  const input = {
+    pin: $('#pin').value,
+    newPin: $('#newPin').value,
+    confirm: $('#pinConfirm').value,
+  };
   $('#pinForm').reset();
-  showPasswords(setup ? 'setup' : 'unlock', input);
+  showPasswords(command, input);
 };
 async function showPasswords(command = 'list', id) {
   const generation = vaultEpoch;
@@ -211,15 +214,37 @@ async function showPasswords(command = 'list', id) {
     clearVault();
     vaultOpen = true;
     $('#pinForm').hidden = false;
-    $('#pinTitle').textContent = result.setup ? 'Создайте PIN-код' : 'Введите PIN-код';
-    $('#pinConfirm').hidden = !result.setup;
-    $('#pinConfirm').required = result.setup;
-    $('#pinSubmit').textContent = result.setup ? 'Установить PIN-код' : 'Открыть';
+    const changing = !!result.changing;
+    const confirm = changing || !!result.setup;
+    $('#pinTitle').textContent = changing
+      ? 'Смена PIN-кода'
+      : result.setup
+        ? 'Создайте PIN-код'
+        : 'Введите PIN-код';
+    $('#pin').ariaLabel = $('#pin').placeholder = changing ? 'Текущий PIN-код' : 'PIN-код';
+    $('#newPin').hidden = !changing;
+    $('#newPin').required = changing;
+    $('#pinConfirm').hidden = !confirm;
+    $('#pinConfirm').required = confirm;
+    $('#pinConfirm').ariaLabel = $('#pinConfirm').placeholder = changing
+      ? 'Повторите новый PIN-код'
+      : 'Повторите PIN-код';
+    $('#pinSubmit').textContent = changing
+      ? 'Сохранить новый PIN-код'
+      : result.setup
+        ? 'Установить PIN-код'
+        : 'Открыть';
+    $('#changePin').hidden = !!result.setup || kind !== 'settings';
+    $('#changePin').textContent = changing ? 'Отмена' : 'Сменить PIN-код';
     status.textContent =
       result.error ||
-      (result.setup
-        ? 'От 6 до 12 цифр. Запомните код, восстановить его нельзя.'
-        : 'Введите код, чтобы открыть сохранённые пароли.');
+      (changing
+        ? 'Новый PIN-код должен содержать от 6 до 12 цифр.'
+        : result.changed
+          ? 'PIN-код изменён. Введите новый код для входа.'
+          : result.setup
+            ? 'От 6 до 12 цифр. Запомните код, восстановить его нельзя.'
+            : 'Введите код, чтобы открыть сохранённые пароли.');
     $('#pin').focus();
     return;
   }
@@ -237,6 +262,9 @@ async function showPasswords(command = 'list', id) {
   }
   accounts.replaceChildren();
   $('#pinForm').hidden = true;
+  $('#newPin').hidden = true;
+  $('#changePin').textContent = 'Сменить PIN-код';
+  $('#changePin').hidden = !result.available || kind !== 'settings';
   $('#offerSwitch').hidden = !result.available || kind === 'passwords';
   $('#lockVault').hidden = !result.available;
   toggle.checked = result.enabled;

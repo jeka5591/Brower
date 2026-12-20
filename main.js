@@ -25,6 +25,7 @@ const { PasswordStore, httpsOrigin } = require('./passwords');
 const { siteIcon } = require('./site-content');
 const { pageTools } = require('./page-tools');
 const controllers = new Set();
+const vaultLocks = new Set();
 let library, updater, privateSession, passwords, appearance;
 let checking = false,
   updateState = { message: 'Проверить наличие обновлений' };
@@ -173,15 +174,12 @@ function trackDownload(event, item) {
   sendDownloads();
 }
 
-let versionStorage = {},
-  managing = false;
-async function manageVersions(clean) {
-  if (!updater || managing || (checking && clean)) return;
-  managing = true;
-  versionStorage = { busy: true };
-  broadcast('sendPanel');
+async function removeOldVersions() {
   try {
     const launchPaths = [];
+    const launcher = app.commandLine.getSwitchValue('kivox-launcher');
+    if (launcher && path.isAbsolute(launcher) && fs.existsSync(launcher))
+      launchPaths.push(launcher);
     if (process.platform === 'win32') {
       const shortcut = path.join(app.getPath('desktop'), 'Kivox.lnk');
       if (fs.existsSync(shortcut)) {
@@ -189,12 +187,10 @@ async function manageVersions(clean) {
         for (const file of [target, icon]) if (file && fs.existsSync(file)) launchPaths.push(file);
       }
     }
-    versionStorage = await updater.manageVersions(clean, launchPaths);
+    await updater.removeOldVersions(launchPaths);
   } catch {
-    versionStorage = { failed: true };
-  } finally {
-    managing = false;
-    broadcast('sendPanel');
+    // Leave the updates directory alone when a launch path cannot be verified.
+    console.warn('Kivox: не удалось проверить каталог обновлений.');
   }
 }
 
@@ -410,18 +406,23 @@ function launch(privateWindow = false) {
       expires = 0,
       lockTimer;
     const host = window;
-    function lock() {
-      epoch++;
+    function revoke() {
       expires = 0;
       clearTimeout(lockTimer);
+    }
+    function lock() {
+      epoch++;
+      revoke();
       if (!wc.isDestroyed()) wc.send('vaultLock');
     }
     const onBlur = () => {
       if (expires || busy) lock();
     };
+    if (['settings', 'passwords'].includes(panelName)) vaultLocks.add(lock);
     host.on('blur', onBlur);
     wc.once('destroyed', () => {
       clearTimeout(lockTimer);
+      vaultLocks.delete(lock);
       host.removeListener('blur', onBlur);
     });
     wc.ipc.handle('passwords', async (event, command, id) => {
@@ -446,6 +447,16 @@ function launch(privateWindow = false) {
       if (busy) return denied;
       busy = true;
       try {
+        if (command === 'beginChange' || command === 'change') {
+          if (panelName !== 'settings' || !passwords.pin.configured) return denied;
+          revoke();
+          if (command === 'beginChange') return { locked: true, changing: true };
+          if (!(await passwords.available()) || !active()) return denied;
+          const error = await passwords.pin.authorize('change', id, active);
+          if (error) return { locked: true, changing: true, error };
+          for (const other of vaultLocks) if (other !== lock) other();
+          return { locked: true, changed: true };
+        }
         if (command === 'setup' || command === 'unlock' || !allowed()) {
           if (!(await passwords.available())) return { available: false, entries: [] };
           if (!active()) return denied;
@@ -557,7 +568,6 @@ function launch(privateWindow = false) {
       zoom: tools.zoom(),
       page: current()?.error ? '' : current()?.view?.webContents.getURL() || '',
       update: updateState,
-      versionStorage,
       scanner: scanner?.name,
     });
   }
@@ -966,8 +976,6 @@ function launch(privateWindow = false) {
             layer.webContents.send('iconStatus', status);
           }
         }
-        if (name === 'measureVersions') manageVersions(false);
-        if (name === 'cleanVersions') manageVersions(true);
         if (name === 'checkUpdates') checkUpdates();
         if (name === 'downloadUpdate') checkUpdates(true);
         if (name === 'restart' && updateState.ready) {
@@ -1114,7 +1122,8 @@ app.whenReady().then(() => {
     );
     const next = updater.ready();
     if (next && path.resolve(process.execPath) !== path.resolve(next.exe)) {
-      app.relaunch({ execPath: next.exe, args: [] });
+      const launcher = app.commandLine.getSwitchValue('kivox-launcher') || process.execPath;
+      app.relaunch({ execPath: next.exe, args: ['--kivox-launcher=' + launcher] });
       app.exit();
       return;
     }
@@ -1141,7 +1150,7 @@ app.whenReady().then(() => {
   configureSession(session.fromPartition('persist:kivox-web'));
   launch();
   if (updater) {
-    BrowserWindow.getAllWindows()[0].once('ready-to-show', () => manageVersions(true));
+    BrowserWindow.getAllWindows()[0].once('ready-to-show', removeOldVersions);
   }
   app.on('activate', () => {
     if (!controllers.size) launch();

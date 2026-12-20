@@ -94,3 +94,60 @@ test('PIN failures are serialized and the delay survives a restart', async (t) =
   assert.equal(await unlock(), null);
   assert.equal(db.prepare('SELECT failures FROM vault_pin').get().failures, 0);
 });
+
+test('changing a PIN requires the old code and preserves encrypted logins across restarts', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const os = keychain();
+  const store = new PasswordStore(db, os, 'linux');
+  const pin = '012345',
+    newPin = '001234567890';
+  const next = { pin, newPin, confirm: newPin };
+  const change = (params = {}, active = true) =>
+    store.pin.authorize('change', { ...next, ...params }, () => active);
+  const verifier = () => db.prepare('SELECT verifier FROM vault_pin').get().verifier;
+  assert.ok(await change());
+  assert.equal(await store.pin.authorize('setup', { pin, confirm: pin }, () => true), null);
+  const original = verifier();
+  await store.save('https://account.test', 'user', 'existing');
+  const payload = () => db.prepare('SELECT payload FROM logins').get().payload;
+  const before = payload();
+  for (const invalid of [
+    { pin: undefined },
+    { newPin: '01234', confirm: '01234' },
+    { newPin: pin, confirm: pin },
+    { confirm: '123456' },
+  ]) {
+    assert.ok(await change(invalid));
+  }
+  assert.match(await change({ pin: '123456' }), /Неверный/);
+  assert.ok(await change({}, false));
+  const seal = os.encryptStringAsync;
+  os.encryptStringAsync = async () => {
+    throw Error('locked');
+  };
+  await assert.rejects(change(), /locked/);
+  os.encryptStringAsync = seal;
+  assert.deepEqual(verifier(), original);
+  assert.equal(await store.pin.authorize('unlock', { pin }, () => true), null);
+  assert.equal(await change(), null);
+  const reopened = new PasswordStore(db, os, 'linux');
+  assert.notDeepEqual(verifier(), original);
+  assert.deepEqual(payload(), before);
+  assert.match(await reopened.pin.authorize('unlock', { pin }, () => true), /Неверный/);
+  assert.equal(await reopened.pin.authorize('unlock', { pin: newPin }, () => true), null);
+  assert.equal(await reopened.reveal(1), 'existing');
+});
+
+test('changing a PIN and unlocking share the attempt limit', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const { pin } = new PasswordStore(db, keychain(), 'linux');
+  const current = '123456';
+  const params = { pin: '999999', newPin: '222222', confirm: '222222' };
+  await pin.authorize('setup', { pin: current, confirm: current }, () => true);
+  for (let i = 0; i < 4; i++)
+    assert.match(await pin.authorize('change', params, () => true), /Неверный/);
+  assert.match(await pin.authorize('unlock', params, () => true), /30 с/);
+  assert.match(await pin.authorize('change', { ...params, pin: current }, () => true), /Повторите/);
+});

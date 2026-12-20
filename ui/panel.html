@@ -300,6 +300,18 @@
                 autocomplete="off"
               />
               <input
+                id="newPin"
+                type="password"
+                inputmode="numeric"
+                minlength="6"
+                maxlength="12"
+                pattern="[0-9]{6,12}"
+                aria-label="Новый PIN-код"
+                placeholder="Новый PIN-код"
+                autocomplete="off"
+                hidden
+              />
+              <input
                 id="pinConfirm"
                 type="password"
                 inputmode="numeric"
@@ -310,6 +322,7 @@
               />
               <button id="pinSubmit" type="submit" class="primary">Открыть</button>
             </form>
+            <button type="button" class="action" id="changePin" hidden>Сменить PIN-код</button>
             <div id="offerSwitch" class="row" hidden>
               <label for="enablePasswords">Предлагать сохранение</label>
               <input id="enablePasswords" type="checkbox" role="switch" />
@@ -342,11 +355,6 @@
               <progress max="100" aria-label="Загрузка обновления"></progress><span></span>
             </div>
             <button id="update" class="action">Проверить</button>
-          </div>
-          <div class="version storage">
-            <div class="row"><strong>Старые версии</strong><span id="oldSize"></span></div>
-            <small id="oldStatus" role="status"></small>
-            <button id="cleanVersions" class="action" disabled>Очистить старые версии</button>
           </div>
         </div>
       </section>

@@ -1467,16 +1467,14 @@ body:not(.matte)[data-panel='engines'] #panel {
   transition: width 0.25s;
   border-radius: 8px;
 }
-#update,
-#cleanVersions {
+#update {
   width: 100%;
   margin-top: 15px;
   height: 37px;
   border-radius: 12px;
   background: #fff1;
 }
-#update:hover,
-#cleanVersions:enabled:hover {
+#update:hover {
   background: #fff2;
 }
 .version[data-phase='ready'] #update {
@@ -1488,21 +1486,6 @@ body:not(.matte)[data-panel='engines'] #panel {
   .version #updateSymbol svg {
     animation: none !important;
   }
-}
-.storage .row {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-#oldSize {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-#oldStatus {
-  display: block;
-  line-height: 1.5;
-  margin-top: 6px;
-  color: var(--muted);
 }
 #httpWarning {
   color: #ffca88;
@@ -1628,6 +1611,7 @@ body:not(.matte) #shortcut {
   overflow-wrap: anywhere;
   margin-top: 6px;
 }
+#changePin,
 #lockVault {
   margin-top: 10px;
   width: 100%;

@@ -98,7 +98,7 @@ test('no download for a preview, older release or redirected asset URL', async (
   assert.equal(requests.length, 3);
 });
 
-test('cleanup retains one previous version, active, launcher, newer versions and profile data', async (t) => {
+test('cleanup removes all old builds, protecting active, launcher, newer builds and profile data', async (t) => {
   const { profile, asset } = fixture(t);
   const updater = new Updater(profile, '0.5.2');
   const folder = (version) => path.join(updater.root, version);
@@ -120,18 +120,12 @@ test('cleanup retains one previous version, active, launcher, newer versions and
   // Neither a version-shaped link nor a link inside a bundle may lead cleanup outside.
   fs.symlinkSync(profile, folder('0.1.0'), 'junction');
   fs.symlinkSync(profile, path.join(folder('0.4.9'), 'outside'), 'junction');
-  const size = asset.digest.length + 6;
-  const before = await updater.manageVersions(false, [launcher]);
-  assert.equal(before.bytes, size * 2);
-  const result = await updater.manageVersions(true, [launcher]);
-  assert.equal(result.removed, size * 2);
-  assert.equal(result.bytes, 0);
-  assert.equal(result.failed, false);
+  fs.renameSync(path.join(folder('0.4.10'), '.ready'), path.join(folder('0.4.10'), '.held'));
+  await updater.removeOldVersions([launcher]);
   assert.deepEqual(fs.readdirSync(updater.root).sort(), [
     '.stage-ABC123',
     '0.1.0',
     '0.2.0',
-    '0.5.0',
     '0.5.1',
     '0.5.2',
     '0.5.3',
@@ -141,13 +135,26 @@ test('cleanup retains one previous version, active, launcher, newer versions and
   for (const name of ['library.sqlite', 'Local Storage', 'Preferences', 'languages']) {
     assert.equal(fs.readFileSync(path.join(profile, name), 'utf8'), 'untouched');
   }
-  assert.equal((await updater.manageVersions(true, [launcher])).removed, 0);
+  await updater.removeOldVersions([launcher]);
+  assert.ok(fs.existsSync(launcher));
+});
+
+test('cleanup also removes a single previous build', async (t) => {
+  const { profile, updater, asset } = fixture(t);
+  const old = path.join(updater.root, '0.1.1');
+  const program = path.join(old, target().executable);
+  fs.mkdirSync(path.dirname(program), { recursive: true });
+  fs.writeFileSync(program, 'test', { mode: 0o755 });
+  fs.writeFileSync(path.join(old, '.ready'), asset.digest);
+  await updater.removeOldVersions();
+  assert.ok(!fs.existsSync(old));
+  assert.ok(fs.existsSync(profile));
 });
 
 test('cleanup does not follow a redirected updates directory', async (t) => {
   const { profile, updater } = fixture(t);
   fs.symlinkSync(profile, path.join(profile, 'updates'), 'junction');
-  await assert.rejects(updater.manageVersions(true), /Unexpected updates path/);
+  await assert.rejects(updater.removeOldVersions(), /Unexpected updates path/);
 });
 
 test('changed release cannot be downloaded by a stale button', async (t) => {

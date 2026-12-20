@@ -60,6 +60,9 @@ async function run() {
     await until(() => panel() !== layer);
   }
   await until(() => js("document.querySelector('#tour').open"));
+  // Wait beyond the former 4.7-second automatic advance.
+  await pause(5200);
+  assert.ok(await js("$('#tour').open && $('#tourNext').textContent === 'Далее'"));
   for (let i = 1; i <= 4; i++) {
     assert.equal(await js("document.querySelector('#tourCount').textContent"), i + ' / 4');
     await click('#tourNext');
@@ -275,16 +278,7 @@ async function run() {
     "renderUpdate({version:'0.6.0',update:{available:true,version:'0.6.1',size:1048576,message:'Доступно'}})",
   );
   assert.match(await panelJs("$('#update').textContent"), /Скачать/);
-  await panelJs('renderStorage({bytes:1048576})');
-  assert.ok(
-    await panelJs("!$('#cleanVersions').disabled && $('#oldSize').textContent.includes('1 МБ')"),
-  );
-  await panelJs('renderStorage({bytes:0,removed:1048576})');
-  assert.ok(
-    await panelJs(
-      "$('#cleanVersions').disabled && $('#oldStatus').textContent.includes('Освобождено')",
-    ),
-  );
+  assert.ok(await panelJs("!$('#cleanVersions') && !$('#oldSize') && !$('.version.storage')"));
   await panelJs(
     "renderUpdate({version:'0.5.0',update:{version:'0.5.1',percent:42,busy:true,message:'Загрузка'}})",
   );
@@ -549,14 +543,42 @@ async function run() {
   assert.ok((await panelJs("kivox.passwords('reveal',1)")).locked);
   await enterPin();
   await until(() => panelJs("!document.querySelector('#lockVault').hidden"));
+  await press('#changePin');
+  await until(() => panelJs("!$('#newPin').hidden && !$('#accounts .entry')"));
+  assert.ok((await panelJs("kivox.passwords('reveal',1)")).locked);
+  await press('#changePin');
+  await until(() => panelJs("$('#newPin').hidden && !$('#pinForm').hidden"));
+  await enterPin();
+  await until(() => panelJs("!$('#lockVault').hidden"));
   await press('#lockVault');
   await until(() =>
     panelJs(
       "!document.querySelector('#accounts .entry') && !document.querySelector('#pinForm').hidden",
     ),
   );
+  await press('#changePin');
+  await until(() => panelJs("!$('#newPin').hidden"));
+  async function changePin(current, confirm, message) {
+    await panelJs(
+      "$('#pin').value='" +
+        current +
+        "';$('#newPin').value='123457';$('#pinConfirm').value='" +
+        confirm +
+        "';$('#pinForm').requestSubmit()",
+    );
+    await until(() => panelJs("$('#passwordStatus').textContent.includes('" + message + "')"));
+    assert.ok(await panelJs("!$('#newPin').value && !$('#pin').value && !$('#pinConfirm').value"));
+  }
+  await changePin('012345', '000000', 'не совпадают');
+  await changePin('123456', '123457', 'Неверный');
+  await changePin('012345', '123457', 'изменён');
+  assert.ok((await panelJs("kivox.passwords('list')")).locked);
   await enterPin();
+  await until(() => panelJs("$('#passwordStatus').textContent.includes('Неверный')"));
+  await enterPin(false, '123457');
   await until(() => panelJs("!!document.querySelector('#accounts [data-icon=trash-2]')"));
+  await press('#accounts [data-icon=eye]');
+  await until(() => panelJs("$('#accounts code').textContent === 'demo-password'"));
   await press('#accounts [data-icon=trash-2]');
   assert.ok(
     await panelJs("document.querySelector('.deletePrompt').textContent.includes('Вы уверены?')"),

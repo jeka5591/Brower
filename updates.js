@@ -29,18 +29,8 @@ function target(platform = process.platform, arch = process.arch) {
   };
 }
 
-// Count the archive itself, not Electron's virtual app.asar directory.
+// Treat app.asar as an ordinary file during cleanup.
 const disk = process.versions.electron ? require('original-fs').promises : fsp;
-
-async function directoryBytes(dir) {
-  let total = 0;
-  for (const entry of await disk.readdir(dir, { withFileTypes: true })) {
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) total += await directoryBytes(file);
-    else if (entry.isFile()) total += (await disk.lstat(file)).size;
-  }
-  return total;
-}
 
 function contains(dir, file) {
   const relative = path.relative(dir, file);
@@ -96,43 +86,33 @@ class Updater {
       throw error;
     }
   }
-  async manageVersions(clean, launchPaths = []) {
-    const info = { bytes: 0, removed: 0, failed: false };
+  async removeOldVersions(launchPaths = []) {
     const entries = await this.updateDirectories();
     const managed = (version) => this.installed(version) || this.installed(version, '.held');
-    const older = entries
-      .filter((e) => e.isDirectory() && newer(this.version, e.name) && managed(e.name))
-      .map((e) => e.name)
-      .sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0));
-    // Retain one prior managed build without walking its entire directory at startup.
-    if (older.length <= 1) return info;
-    older.shift();
+    const older = entries.filter(
+      (e) => e.isDirectory() && newer(this.version, e.name) && managed(e.name),
+    );
+    if (!older.length) return;
     // On Windows a launcher may use an 8.3 alias. Compare both the supplied
     // paths and their canonical forms using the same native resolver.
     const launchers = [process.execPath, ...launchPaths];
     const resolved = await Promise.all(launchers.map((file) => disk.realpath(file)));
-    for (const version of older) {
-      const dir = path.join(this.root, version);
-      const real = await disk.realpath(dir);
-      if (
-        launchers.some((file) => contains(dir, file)) ||
-        resolved.some((file) => contains(real, file))
-      )
-        continue;
-      if (!contains(real, await disk.realpath(path.join(dir, this.target.executable)))) continue;
-      const bytes = await directoryBytes(dir);
-      if (clean && managed(version)) {
-        try {
-          await disk.rm(dir, { recursive: true, maxRetries: 2 });
-          info.removed += bytes;
+    for (const { name: version } of older) {
+      try {
+        const dir = path.join(this.root, version);
+        const real = await disk.realpath(dir);
+        if (
+          launchers.some((file) => contains(dir, file)) ||
+          resolved.some((file) => contains(real, file))
+        )
           continue;
-        } catch {
-          info.failed = true;
-        }
+        if (!contains(real, await disk.realpath(path.join(dir, this.target.executable)))) continue;
+        if (managed(version)) await disk.rm(dir, { recursive: true, maxRetries: 2 });
+      } catch {
+        // Locked files may still be in use when an update restarts the browser.
+        console.warn('Kivox: не удалось удалить старую версию ' + version);
       }
-      info.bytes += bytes;
     }
-    return info;
   }
   async removeInterruptedDownloads() {
     const dirs = await this.updateDirectories();
