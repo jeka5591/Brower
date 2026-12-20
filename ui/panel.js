@@ -2,7 +2,6 @@ const panel = $('#panel');
 const kind = new URLSearchParams(location.search).get('panel');
 const titles = {
   engines: 'Поисковая система',
-  translate: 'Kivox Translate',
   passwords: 'Пароли',
   settings: 'Настройки',
   history: 'История',
@@ -11,7 +10,6 @@ const titles = {
 };
 const section = {
   engines: '#topEngines',
-  translate: '#translator',
   passwords: '#vault',
   settings: '#settingsPage',
   history: '#library',
@@ -55,17 +53,13 @@ api.onPanel((state) => {
   panelState = state;
   document.body.classList.toggle('matte', state.appearance?.glass === 'matte');
   if (kind !== 'settings') {
-    if (initialized) {
-      if (kind === 'translate') renderTranslation?.(state.translation);
-      return;
-    }
+    if (initialized) return;
     initialized = true;
     Object.assign(prefs, state.appearance);
     if (kind === 'engines') {
       engineMenu($('#topEngines'), (engine) => api.action('engine', engine));
       $('#topEngines button[aria-pressed=true]').focus({ focusVisible: false });
     }
-    if (kind === 'translate') translator(state.page);
     if (kind === 'passwords') showPasswords();
     return;
   }
@@ -74,42 +68,19 @@ api.onPanel((state) => {
     initialized = true;
     Object.assign(prefs, state.appearance);
     settings();
-    const release = state.release;
-    $('#changesTitle').textContent = 'Что нового в ' + release.version;
-    for (const text of release.changes) {
-      const li = document.createElement('li');
-      li.textContent = text;
-      $('#changes').append(li);
-    }
     if (state.openUpdates) $('#updates').click();
   }
   renderUpdate(state);
   renderStorage(state.versionStorage);
 });
-function renderStorage({ busy, failed, bytes: size, removed, previous } = {}) {
+function renderStorage({ busy, failed, bytes: size, removed } = {}) {
   $('#oldSize').textContent = size == null ? '' : bytes(size) + ' к очистке';
   $('#cleanVersions').disabled = !!busy || !size;
-  const rollback = $('#rollback');
-  const fallback = panelState.release.previous;
-  rollback.disabled =
-    !!busy ||
-    !!panelState.update.busy ||
-    !!panelState.update.ready ||
-    (!previous && !fallback) ||
-    !panelState.canUpdate;
-  rollback.textContent = previous
-    ? 'Откатить до ' + previous.version
-    : fallback
-      ? 'Скачать и откатить до ' + fallback
-      : 'Нет предыдущей версии';
-  rollback.onclick = () => api.action('rollback');
   const messages = [];
   if (busy) messages.push('Проверяем файлы…');
   else if (failed) messages.push('Не удалось обработать все файлы. Повторите позже.');
   else if (removed) messages.push('Освобождено ' + bytes(removed) + '.');
   else if (!size) messages.push('Нет версий для очистки.');
-  if (previous)
-    messages.push('Для отката сохранена ' + previous.version + ' · ' + bytes(previous.bytes));
   $('#oldStatus').textContent = messages.join(' ');
 }
 function renderUpdate(state) {

@@ -95,14 +95,16 @@ function smooth(source, width, height, radius) {
 }
 function glassMaps(image, face) {
   const canvas = document.createElement('canvas');
-  const width = (canvas.width = vectorWidth * 3),
-    height = (canvas.height = vectorHeight * 3);
+  // A small settings preview only needs a single-resolution displacement map.
+  const scale = clockNode.id === 'sample' ? 1 : 3;
+  const width = (canvas.width = vectorWidth * scale),
+    height = (canvas.height = vectorHeight * scale);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(image, 0, 0, width, height);
   const pixels = ctx.getImageData(0, 0, width, height).data;
   const field = new Float32Array(width * height);
   for (let i = 0; i < field.length; i++) field[i] = pixels[4 * i + 3] / 255;
-  const radius = face === 'fine' ? 5 : face === 'digital' ? 7 : 9;
+  const radius = Math.round(((face === 'fine' ? 5 : face === 'digital' ? 7 : 9) * scale) / 3);
   smooth(field, width, height, radius);
   const lens = ctx.createImageData(width, height);
   for (let i = 0; i < field.length; i++) {
@@ -126,18 +128,24 @@ function scheduleClock() {
 async function renderTime() {
   if (!clockNode || !clockNode.clientWidth || !clockNode.clientHeight) return;
   const now = new Date();
-  const digits = now.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const digits = now.toLocaleTimeString('ru', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
   const { width, height } = clockNode.getBoundingClientRect();
   const ratio = (width * vectorHeight) / (height * vectorWidth);
   const key = digits + prefs.face + prefs.icy + ratio.toFixed(3);
   if (renderKey === key) return;
   renderKey = key;
   const { mask: source, shine } = clockShape(digits, prefs.face, ratio);
-  const img = new Image(),
-    rim = new Image();
+  const img = new Image();
   img.src = source;
-  rim.src = shine;
-  await Promise.all([img.decode(), rim.decode()]);
+  if (prefs.icy) {
+    const rim = new Image();
+    rim.src = shine;
+    await Promise.all([img.decode(), rim.decode()]);
+  } else await img.decode();
   if (renderKey !== key) return;
   if (prefs.icy) {
     glassMaps(img, prefs.face);

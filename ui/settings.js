@@ -1,5 +1,6 @@
 function settings() {
-  $('#emptyQuarantine').hidden = panelState.privateTab || panelState.scanner === 'Microsoft Defender';
+  $('#emptyQuarantine').hidden =
+    panelState.privateTab || panelState.scanner === 'Microsoft Defender';
   $('#emptyQuarantine').onclick = () => api.action('clearQuarantine');
   $('#cleanVersions').onclick = () => api.action('cleanVersions');
   api.onIconStatus((value) => ($('#iconStatus').textContent = value));
@@ -64,6 +65,7 @@ function settings() {
         document.getElementById(item.getAttribute('aria-controls')).hidden = !open;
       }
       if (expand && toggle.id === 'passwords') showPasswords();
+      else if (vaultOpen) closeVault();
       panel.scrollTop = 0;
       if (expand && toggle.id === 'updates') {
         api.action('measureVersions');
@@ -153,7 +155,39 @@ function updateTools(state) {
     }
   }
 }
+let vaultEpoch = 0,
+  vaultOpen = false;
+function clearVault() {
+  vaultEpoch++;
+  vaultOpen = false;
+  $('#vault').removeAttribute('aria-busy');
+  $('#pinForm').reset();
+  for (const id of ['pinForm', 'offerSwitch', 'savePassword', 'lockVault'])
+    $('#' + id).hidden = true;
+  $('#accounts').replaceChildren();
+  $('#passwordStatus').textContent = '';
+  clearTip();
+}
+function closeVault() {
+  clearVault();
+  api.passwords('lock').catch(() => {});
+}
+api.onVaultLock(() => {
+  clearVault();
+  if (kind === 'passwords' || !$('#passwordsBody').hidden) showPasswords();
+});
+window.addEventListener('blur', () => $('#pinForm').reset());
+$('#lockVault').onclick = closeVault;
+$('#pinForm').onsubmit = (event) => {
+  event.preventDefault();
+  const setup = !$('#pinConfirm').hidden;
+  const input = { pin: $('#pin').value, confirm: $('#pinConfirm').value };
+  $('#pinForm').reset();
+  showPasswords(setup ? 'setup' : 'unlock', input);
+};
 async function showPasswords(command = 'list', id) {
+  const generation = vaultEpoch;
+  vaultOpen = true;
   const status = $('#passwordStatus'),
     accounts = $('#accounts'),
     save = $('#savePassword');
@@ -171,7 +205,24 @@ async function showPasswords(command = 'list', id) {
   } catch {
     result = { error: 'Не удалось открыть хранилище.' };
   }
+  if (generation !== vaultEpoch) return;
   $('#vault').removeAttribute('aria-busy');
+  if (result.locked) {
+    clearVault();
+    vaultOpen = true;
+    $('#pinForm').hidden = false;
+    $('#pinTitle').textContent = result.setup ? 'Создайте PIN-код' : 'Введите PIN-код';
+    $('#pinConfirm').hidden = !result.setup;
+    $('#pinConfirm').required = result.setup;
+    $('#pinSubmit').textContent = result.setup ? 'Установить PIN-код' : 'Открыть';
+    status.textContent =
+      result.error ||
+      (result.setup
+        ? 'От 6 до 12 цифр. Запомните код, восстановить его нельзя.'
+        : 'Введите код, чтобы открыть сохранённые пароли.');
+    $('#pin').focus();
+    return;
+  }
   if (result.error) {
     status.textContent = result.error;
     return;
@@ -185,6 +236,9 @@ async function showPasswords(command = 'list', id) {
     return;
   }
   accounts.replaceChildren();
+  $('#pinForm').hidden = true;
+  $('#offerSwitch').hidden = !result.available || kind === 'passwords';
+  $('#lockVault').hidden = !result.available;
   toggle.checked = result.enabled;
   toggle.disabled = false;
   toggle.onchange = () => showPasswords('toggle', toggle.checked);
@@ -219,6 +273,28 @@ async function showPasswords(command = 'list', id) {
       fill.textContent = 'Заполнить';
       fill.onclick = () => showPasswords('fill', entry.id);
       row.append(fill);
+    }
+    if (!entry.unreadable && kind === 'settings') {
+      const secret = document.createElement('code');
+      secret.hidden = true;
+      label.append(secret);
+      let timer;
+      function conceal() {
+        clearTimeout(timer);
+        secret.textContent = '';
+        secret.hidden = true;
+        eye.ariaLabel = 'Показать пароль';
+      }
+      const eye = iconButton('eye', 'Показать пароль', async () => {
+        if (!secret.hidden) return conceal();
+        const data = await api.passwords('reveal', entry.id);
+        if (!row.isConnected || generation !== vaultEpoch || !data.password) return;
+        secret.textContent = data.password;
+        secret.hidden = false;
+        eye.ariaLabel = 'Скрыть пароль';
+        timer = setTimeout(conceal, 15000);
+      });
+      row.append(eye);
     }
     const remove = iconButton('trash-2', 'Удалить пароль', () => {
       const confirm = document.createElement('div');

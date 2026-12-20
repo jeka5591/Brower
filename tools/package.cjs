@@ -19,21 +19,14 @@ async function build() {
     'shield.js',
     'preload.js',
     'passwords.js',
+    'vault-pin.js',
     'login-preload.js',
     'page-tools.js',
-    'translation.js',
     'site-content.js',
-    'languages.json',
-    'release.json',
     'ui',
     'assets',
   ]) {
     await fs.cp(path.join(root, file), path.join(staging, file), { recursive: true });
-  }
-  for (const name of ['@browsermt/bergamot-translator', '@langle/mt-en-ru', '@langle/mt-ru-en']) {
-    await fs.cp(path.join(root, 'node_modules', name), path.join(staging, 'vendor', name), {
-      recursive: true,
-    });
   }
   const icon = path.join(staging, 'assets', 'icon');
   if (platform === 'darwin') {
@@ -53,6 +46,12 @@ async function build() {
     asar: true,
     prune: false,
     icon: platform === 'win32' ? icon + '.ico' : icon,
+    win32metadata: {
+      CompanyName: manifest.author,
+      FileDescription: 'Kivox Browser',
+      ProductName: manifest.productName,
+      OriginalFilename: 'Kivox.exe',
+    },
     appBundleId: 'dev.kivox.browser',
     electronVersion: manifest.devDependencies.electron,
   });

@@ -104,6 +104,9 @@ class Updater {
       .filter((e) => e.isDirectory() && newer(this.version, e.name) && managed(e.name))
       .map((e) => e.name)
       .sort((a, b) => (newer(a, b) ? -1 : newer(b, a) ? 1 : 0));
+    // Retain one prior managed build without walking its entire directory at startup.
+    if (older.length <= 1) return info;
+    older.shift();
     // On Windows a launcher may use an 8.3 alias. Compare both the supplied
     // paths and their canonical forms using the same native resolver.
     const launchers = [process.execPath, ...launchPaths];
@@ -112,17 +115,12 @@ class Updater {
       const dir = path.join(this.root, version);
       const real = await disk.realpath(dir);
       if (
-        info.previous &&
-        (launchers.some((file) => contains(dir, file)) ||
-          resolved.some((file) => contains(real, file)))
+        launchers.some((file) => contains(dir, file)) ||
+        resolved.some((file) => contains(real, file))
       )
         continue;
       if (!contains(real, await disk.realpath(path.join(dir, this.target.executable)))) continue;
       const bytes = await directoryBytes(dir);
-      if (!info.previous) {
-        info.previous = { version, bytes };
-        continue;
-      }
       if (clean && managed(version)) {
         try {
           await disk.rm(dir, { recursive: true, maxRetries: 2 });
@@ -144,11 +142,9 @@ class Updater {
       }
     }
   }
-  async lookup(previous) {
-    if (previous && !newer(this.version, previous)) throw Error('Invalid rollback version');
-    const endpoint = previous ? 'tags/v' + previous : 'latest';
+  async lookup() {
     const response = await this.fetch(
-      'https://api.github.com/repos/' + repository + '/releases/' + endpoint,
+      'https://api.github.com/repos/' + repository + '/releases/latest',
       {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Kivox/' + this.version },
         signal: AbortSignal.timeout(30000),
@@ -158,7 +154,7 @@ class Updater {
     const release = await response.json();
     if (release.draft || release.prerelease || !release.tag_name?.startsWith('v')) return null;
     const version = release.tag_name.slice(1);
-    if (previous ? previous !== version : !newer(version, this.version)) return null;
+    if (!newer(version, this.version)) return null;
     const asset = release.assets.find(
       (item) => item.name === this.target.asset && item.state === 'uploaded',
     );
@@ -195,43 +191,9 @@ class Updater {
     await this.install(candidate, progress);
     return this.ready();
   }
-  async reactivate(version) {
-    if (!this.installed(version, '.held')) return;
-    const dir = path.join(this.root, version);
-    await disk.rename(path.join(dir, '.held'), path.join(dir, '.ready'));
-  }
-  async rollback(version, fallback, progress) {
-    if (this.ready() || !newer(this.version, version)) throw Error('Invalid rollback');
-    const { previous } = await this.manageVersions(false);
-    if (previous) {
-      if (previous.version !== version) throw Error('Rollback version changed');
-      await this.reactivate(version);
-    } else {
-      if (version !== fallback) throw Error('Unknown rollback');
-      const candidate = await this.lookup(version);
-      if (!candidate) throw Error('Previous release unavailable');
-      await this.install(candidate, progress);
-    }
-    const dir = path.join(this.root, version);
-    const exe = path.join(dir, this.target.executable);
-    if (!this.installed(version) || !contains(await disk.realpath(dir), await disk.realpath(exe)))
-      throw Error('Invalid previous installation');
-    // Older launchers select the highest .ready version. Retain the current
-    // files but withdraw its marker so the older process stays on that build.
-    if (this.installed(this.version)) {
-      const current = path.join(this.root, this.version);
-      await disk.rename(path.join(current, '.ready'), path.join(current, '.held'));
-    }
-    return exe;
-  }
   async install({ version, asset, url }, progress) {
+    if (!newer(version, this.version)) throw Error('Expected a newer version');
     await this.updateDirectories();
-    if (this.installed(version, '.held')) {
-      const held = await disk.readFile(path.join(this.root, version, '.held'), 'utf8');
-      if (held !== asset.digest) throw Error('Release changed');
-      await this.reactivate(version);
-      return;
-    }
     progress?.(version, 0);
     await fsp.mkdir(this.root, { recursive: true });
     const work = await fsp.mkdtemp(path.join(this.root, '.stage-'));

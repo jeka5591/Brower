@@ -15,7 +15,6 @@ const fs = require('node:fs');
 const { Library } = require('./library');
 const { detectScanner, scanDownload, quarantined, guardHttp } = require('./shield');
 const { Updater } = require('./updates');
-const release = require('./release.json');
 const { destination, webURL, riskyDownload } = require('./navigation');
 
 const BAR = 94;
@@ -24,7 +23,6 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 
 const { PasswordStore, httpsOrigin } = require('./passwords');
 const { siteIcon } = require('./site-content');
-const { bindTranslation, windowEngine, pageTranslator } = require('./translation');
 const { pageTools } = require('./page-tools');
 const controllers = new Set();
 let library, updater, privateSession, passwords, appearance;
@@ -65,6 +63,7 @@ function updateDesktopIcon() {
 }
 
 const downloads = new Map();
+const latestDownload = new Map();
 let downloadId = 0,
   downloadTimer;
 
@@ -115,7 +114,8 @@ async function clearQuarantine(window) {
     for (const file of files) await shell.trashItem(file);
     await dialog.showMessageBox(window, { message: 'Файлы перемещены в корзину.' });
   } catch {
-    if (!window.isDestroyed()) dialog.showErrorBox('Kivox · Карантин', 'Не удалось очистить карантин.');
+    if (!window.isDestroyed())
+      dialog.showErrorBox('Kivox · Карантин', 'Не удалось очистить карантин.');
   } finally {
     clearing = false;
   }
@@ -148,6 +148,7 @@ function trackDownload(event, item) {
   const info = { id: ++downloadId, name: filename, state: 'progressing' };
   const entry = { info, item, private: this === privateSession };
   downloads.set(info.id, entry);
+  latestDownload.set(entry.private, info.id);
   function update(_event, state) {
     Object.assign(info, {
       state,
@@ -244,47 +245,6 @@ async function checkUpdates(download = false) {
   }
 }
 
-async function rollback(window) {
-  if (!updater || checking || managing || updateState.ready) return;
-  const previous = versionStorage.previous;
-  const version = previous?.version || release.previous;
-  if (!version) return;
-  checking = true;
-  const before = updateState;
-  updateState = { busy: true, message: 'Подтверждение отката…' };
-  broadcast('sendPanel');
-  try {
-    const { response } = await dialog.showMessageBox(window, {
-      type: 'warning',
-      message: 'Вернуться к Kivox ' + version + '?',
-      detail:
-        (previous ? '' : 'Сборка будет скачана с GitHub. ') +
-        'Браузер перезапустится. Сохраните работу во вкладках. В старой версии могут отсутствовать исправления безопасности и действовать автоматические загрузки обновлений.',
-      buttons: ['Отмена', 'Откатить и перезапустить'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    });
-    if (response !== 1) {
-      updateState = before;
-      return;
-    }
-    updateState = { busy: true, message: 'Подготовка отката…' };
-    broadcast('sendPanel');
-    const exe = await updater.rollback(version, release.previous, updateProgress);
-    app.relaunch({ execPath: exe, args: [] });
-    app.quit();
-  } catch {
-    updateState = {
-      failed: true,
-      message: 'Не удалось выполнить откат. Проверьте доступность предыдущей версии.',
-    };
-  } finally {
-    checking = false;
-    broadcast('sendPanel');
-  }
-}
-
 function endPrivateSession() {
   if ([...controllers].some((c) => c.hasPrivate())) return;
   const sessionToClear = privateSession;
@@ -293,6 +253,7 @@ function endPrivateSession() {
     sessionToClear.removeListener('will-download', trackDownload);
     sessionToClear.clearData().catch(() => {});
   }
+  latestDownload.delete(true);
   for (const [id, entry] of downloads) if (entry.private) downloads.delete(id);
   sendDownloads();
 }
@@ -358,7 +319,6 @@ function launch(privateWindow = false) {
     },
   });
 
-  const engine = windowEngine(window.webContents);
   const tools = pageTools(window, () => (current()?.error ? null : current()?.view?.webContents));
   const controller = {
     clearOffers() {
@@ -445,17 +405,67 @@ function launch(privateWindow = false) {
       site.mainFrame === frame &&
       httpsOrigin(site.getURL()) === origin &&
       !owner.error;
-    let busy = false;
+    let busy = false,
+      epoch = 0,
+      expires = 0,
+      lockTimer;
+    const host = window;
+    function lock() {
+      epoch++;
+      expires = 0;
+      clearTimeout(lockTimer);
+      if (!wc.isDestroyed()) wc.send('vaultLock');
+    }
+    const onBlur = () => {
+      if (expires || busy) lock();
+    };
+    host.on('blur', onBlur);
+    wc.once('destroyed', () => {
+      clearTimeout(lockTimer);
+      host.removeListener('blur', onBlur);
+    });
     wc.ipc.handle('passwords', async (event, command, id) => {
-      const allowed = () =>
+      const generation = epoch;
+      const active = () =>
+        generation === epoch &&
+        !wc.isDestroyed() &&
         layer?.webContents === wc &&
+        !layer.closing &&
         ['settings', 'passwords'].includes(panelName) &&
         !owner.private &&
         current() === owner;
-      if (event.senderFrame !== wc.mainFrame || !allowed() || busy)
-        return { error: 'Действие недоступно.' };
+      const allowed = () => active() && Date.now() < expires;
+      const denied = { error: 'Действие недоступно.' };
+      if (event.senderFrame !== wc.mainFrame || !active()) return denied;
+      if (command === 'lock') {
+        lock();
+        return {};
+      }
+      if (busy && command === 'list' && !allowed())
+        return { locked: true, setup: !passwords.pin.configured };
+      if (busy) return denied;
       busy = true;
       try {
+        if (command === 'setup' || command === 'unlock' || !allowed()) {
+          if (!(await passwords.available())) return { available: false, entries: [] };
+          if (!active()) return denied;
+          const error =
+            command === 'setup' || command === 'unlock'
+              ? await passwords.pin.authorize(command, id, active)
+              : null;
+          if (!active()) return denied;
+          if (error || !['setup', 'unlock'].includes(command))
+            return { locked: true, setup: !passwords.pin.configured, error };
+          expires = Date.now() + 60000;
+          clearTimeout(lockTimer);
+          lockTimer = setTimeout(lock, 60000);
+        }
+        if (!allowed()) return denied;
+        if (command === 'reveal') {
+          if (panelName !== 'settings' || !Number.isSafeInteger(id)) return denied;
+          const password = await passwords.reveal(id);
+          return password && allowed() ? { password } : denied;
+        }
         if (command === 'toggle') {
           passwords.enabled = !!id;
           if (!passwords.enabled) broadcast('clearOffers');
@@ -479,6 +489,7 @@ function launch(privateWindow = false) {
           return { filled: true };
         }
         const list = await passwords.list();
+        if (!allowed()) return denied;
         return {
           ...list,
           entries:
@@ -498,15 +509,6 @@ function launch(privateWindow = false) {
       }
     });
     wc.ipc.on('action', handleAction);
-    if (panelName === 'translate')
-      bindTranslation(
-        wc,
-        owner.error ? null : site,
-        () => layer?.webContents === wc && owner === current(),
-        engine,
-        owner.translator,
-      );
-
     wc.ipc.handle('library', (event, action, data) => {
       if (
         !layer ||
@@ -524,14 +526,22 @@ function launch(privateWindow = false) {
   const tabs = new Map();
   const current = () => tabs.get(active);
 
+  let lastSentDownload = 0;
   function refreshDownloads() {
     if (!window || window.isDestroyed()) return;
-    const list = [...downloads.values()]
-      .filter((entry) => entry.private === !!current()?.private)
-      .reverse()
-      .map(({ info }) => info);
-    window.webContents.send('downloads', list);
-    if (panelName === 'downloads') layer?.webContents.send('downloads', list);
+    const privateTab = !!current()?.private;
+    const latest = latestDownload.get(privateTab) || 0;
+    if (latest !== lastSentDownload) {
+      lastSentDownload = latest;
+      window.webContents.send('downloads', latest);
+    }
+    if (panelName === 'downloads' && layer && !layer.closing) {
+      const list = [];
+      for (const entry of downloads.values()) {
+        if (entry.private === privateTab) list.push(entry.info);
+      }
+      layer.webContents.send('downloads', list.reverse());
+    }
   }
 
   function sendPanel() {
@@ -540,8 +550,7 @@ function launch(privateWindow = false) {
     layer.webContents.send('panel', {
       name: panelName,
       openUpdates: layer.openUpdates,
-      version: app.isPackaged ? app.getVersion() : release.version,
-      release,
+      version: require('./package.json').version,
       appearance,
       privateWindow,
       privateTab: !!current()?.private,
@@ -550,8 +559,6 @@ function launch(privateWindow = false) {
       update: updateState,
       versionStorage,
       scanner: scanner?.name,
-      canUpdate: !!updater,
-      translation: current()?.translator?.status,
     });
   }
   function switchPanel(next) {
@@ -572,15 +579,7 @@ function launch(privateWindow = false) {
     const openUpdates = name === 'updates';
     if (openUpdates) name = 'settings';
     if (
-      ![
-        'downloads',
-        'settings',
-        'history',
-        'bookmarks',
-        'engines',
-        'translate',
-        'passwords',
-      ].includes(name) ||
+      !['downloads', 'settings', 'history', 'bookmarks', 'engines', 'passwords'].includes(name) ||
       layer
     )
       return;
@@ -611,7 +610,7 @@ function launch(privateWindow = false) {
       .then(() => {
         if (layer !== view) return;
         sendPanel();
-        sendDownloads();
+        if (panelName === 'downloads') refreshDownloads();
         wc.focus();
       })
       .catch(() => {
@@ -658,7 +657,10 @@ function launch(privateWindow = false) {
       !['scanning', 'isolated', 'suspect'].includes(info.scan)
     ) {
       shell.showItemInFolder(entry.path);
-    } else if (command === 'remove') downloads.delete(id);
+    } else if (command === 'remove') {
+      downloads.delete(id);
+      if (latestDownload.get(entry.private) === id) latestDownload.delete(entry.private);
+    }
     sendDownloads();
   }
 
@@ -672,8 +674,7 @@ function launch(privateWindow = false) {
         private: tab.private,
         privateWindow,
         offer: !!tab.offer,
-        translation: tab.translator?.status,
-        bookmarked: !!tab.url && library.has(tab.url),
+        bookmarked: id === active && !!tab.url && library.has(tab.url),
         title: tab.title,
         favicon: tab.favicon,
         url: tab.url,
@@ -700,7 +701,7 @@ function launch(privateWindow = false) {
       fitPage();
     }
     send();
-    sendDownloads();
+    refreshDownloads();
   }
 
   function newTab(url, isPrivate = privateWindow) {
@@ -790,16 +791,6 @@ function launch(privateWindow = false) {
         },
       });
       const wc = tab.view.webContents;
-      tab.translator = pageTranslator(
-        wc,
-        engine,
-        () => {
-          if (tab !== current()) return;
-          send();
-          if (panelName === 'translate') sendPanel();
-        },
-        tab.private,
-      );
       if (!tab.private) bindPasswordForm(tab, wc);
       for (const event of ['will-navigate', 'will-redirect']) {
         wc.on(event, (e, target) => {
@@ -951,12 +942,15 @@ function launch(privateWindow = false) {
             return;
           }
           hidePanel();
+          if (data === 'tour') {
+            if (current()?.view) newTab();
+            window.webContents.send('tour');
+          }
           if (data === 'window') launch();
           if (data === 'privateWindow') launch(true);
           if (data === 'new') newTab();
           if (data === 'print') tools.print();
           if (data === 'save') tools.save();
-          if (data === 'translate') showPanel('translate');
           return;
         }
         if (name === 'appearance') {
@@ -976,7 +970,6 @@ function launch(privateWindow = false) {
         if (name === 'cleanVersions') manageVersions(true);
         if (name === 'checkUpdates') checkUpdates();
         if (name === 'downloadUpdate') checkUpdates(true);
-        if (name === 'rollback') rollback(window);
         if (name === 'restart' && updateState.ready) {
           app.relaunch();
           app.quit();
@@ -1069,7 +1062,6 @@ function launch(privateWindow = false) {
           view = tab.view;
         Object.assign(tab, {
           view: null,
-          translator: null,
           offer: false,
           visitId: null,
           favicon: null,
@@ -1131,7 +1123,6 @@ app.whenReady().then(() => {
       return;
     }
     // No other instance can be writing to a staging directory after we acquire the lock.
-    updater.reactivate(app.getVersion()).catch(() => {});
     updater.removeInterruptedDownloads().catch(() => {});
     app.on('second-instance', () => {
       const window = BrowserWindow.getAllWindows()[0];

@@ -1,3 +1,4 @@
+const { VaultPin } = require('./vault-pin');
 // The key stays with the operating system. Never fall back to Chromium's
 // shared Linux basic_text key or write a plaintext index of accounts.
 function httpsOrigin(url) {
@@ -12,6 +13,7 @@ class PasswordStore {
     this.db = db;
     this.storage = storage;
     this.platform = platform;
+    this.pin = new VaultPin(db, storage);
     db.exec(`CREATE TABLE IF NOT EXISTS logins(id INTEGER PRIMARY KEY AUTOINCREMENT, payload BLOB NOT NULL);
   CREATE TABLE IF NOT EXISTS options(key TEXT PRIMARY KEY,value INTEGER NOT NULL);`);
   }
@@ -73,6 +75,11 @@ class PasswordStore {
     if (!this.enabled) throw Error('Disabled');
     if (match) this.db.prepare('UPDATE logins SET payload=? WHERE id=?').run(payload, match.id);
     else this.db.prepare('INSERT INTO logins(payload) VALUES(?)').run(payload);
+  }
+  async reveal(id) {
+    if (!(await this.available())) return null;
+    const row = this.db.prepare('SELECT payload FROM logins WHERE id=?').get(id);
+    return row ? (await this.read(row)).password : null;
   }
   async get(id, origin) {
     if (!origin || httpsOrigin(origin) !== origin || !(await this.available())) return null;

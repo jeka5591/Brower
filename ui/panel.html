@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
     />
     <title>Kivox</title>
     <link rel="stylesheet" href="style.css" />
@@ -55,7 +55,13 @@
           height="100%"
           color-interpolation-filters="sRGB"
         >
-          <feImage id="timeMap" preserveAspectRatio="none" width="100%" height="100%" result="map" />
+          <feImage
+            id="timeMap"
+            preserveAspectRatio="none"
+            width="100%"
+            height="100%"
+            result="map"
+          />
           <feDisplacementMap
             in="SourceGraphic"
             in2="map"
@@ -78,18 +84,15 @@
           <rect x="5" y="3" width="5" height="18" rx="1" />
         </symbol>
         <symbol id="icon-play" viewBox="0 0 24 24">
-          <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+          <path
+            d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+          />
         </symbol>
         <symbol id="icon-file" viewBox="0 0 24 24">
           <path
             d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
           />
           <path d="M14 2v5a1 1 0 0 0 1 1h5" />
-        </symbol>
-        <symbol id="icon-languages" viewBox="0 0 24 24">
-          <path
-            d="M3 5h12M9 3v2M5 8c1.8 3.4 4.1 5.7 7 7M13 5c-1.6 6.8-6 10-10 12m9 4 5-12 5 12m-8-4h6"
-          />
         </symbol>
         <symbol id="icon-key" viewBox="0 0 24 24">
           <circle cx="8" cy="15" r="5" />
@@ -155,6 +158,10 @@
           />
           <path d="M6 11c1.5 0 2.5.5 3 2" />
         </symbol>
+        <symbol id="icon-eye" viewBox="0 0 24 24">
+          <path d="M2 12Q12 -4 22 12Q12 28 2 12Z" />
+          <circle cx="12" cy="12" r="3" />
+        </symbol>
       </defs>
     </svg>
 
@@ -164,38 +171,6 @@
         <button id="dismiss" data-icon="x" aria-label="Закрыть"></button>
       </div>
       <div id="topEngines" class="engineList" hidden></div>
-      <section id="translator" hidden>
-        <div class="langPair">
-          <select id="fromLang" aria-label="Исходный язык">
-            <option value="auto">Авто</option>
-          </select>
-          <button id="swapLang" aria-label="Поменять языки">
-            <svg viewBox="0 0 24 24"><path d="M4 8h16l-4-4M20 16H4l4 4" /></svg>
-          </button>
-          <select id="targetLang" aria-label="Язык перевода">
-            <option value="ru">Русский</option>
-            <option value="en">Английский</option>
-            <option value="de">Немецкий</option>
-            <option value="fr">Французский</option>
-            <option value="es">Испанский</option>
-            <option value="it">Итальянский</option>
-            <option value="zh">Китайский</option>
-            <option value="ja">Японский</option>
-            <option value="tr">Турецкий</option>
-            <option value="uk">Украинский</option>
-            <option value="pt">Португальский</option>
-            <option value="ko">Корейский</option>
-          </select>
-        </div>
-        <p id="sourceURL" class="hint"></p>
-        <p id="translationHint" class="hint" role="status"></p>
-        <div id="translationProgress" hidden>
-          <progress max="100" aria-label="Перевод"></progress>
-          <button id="cancelTranslation" class="action">Отменить</button>
-        </div>
-        <button id="restorePage" hidden>Показать оригинал</button>
-        <button disabled id="startTranslation" class="primary"></button>
-      </section>
       <section id="downloadPage" hidden>
         <div id="transfers"></div>
       </section>
@@ -238,7 +213,12 @@
           <div id="ranges"></div>
         </div>
 
-        <button id="windows" class="sectionToggle" aria-controls="windowsBody" aria-expanded="false">
+        <button
+          id="windows"
+          class="sectionToggle"
+          aria-controls="windowsBody"
+          aria-expanded="false"
+        >
           <i data-icon="windows"></i>
           Окна
           <i data-icon="chevron-down"></i>
@@ -268,6 +248,7 @@
           <p id="needPage" class="hint" hidden>
             Откройте сайт, чтобы напечатать, сохранить или масштабировать страницу.
           </p>
+          <button data-tool="tour"><i data-icon="globe"></i>Знакомство с Kivox</button>
           <button data-tool="print">
             <i data-icon="printer"></i>
             Печатать
@@ -282,10 +263,6 @@
               <button data-tool="zoomIn" aria-label="Увеличить" data-icon="plus"></button>
             </div>
           </div>
-          <button data-tool="translate">
-            <i data-icon="languages"></i>
-            Переводчик
-          </button>
           <button data-tool="save">
             <i data-icon="save"></i>
             Сохранить как…
@@ -296,23 +273,59 @@
             Очистить карантин
           </button>
         </div>
-        <button id="passwords" class="sectionToggle" aria-controls="passwordsBody" aria-expanded="false">
+        <button
+          id="passwords"
+          class="sectionToggle"
+          aria-controls="passwordsBody"
+          aria-expanded="false"
+        >
           <i data-icon="key"></i>
           Пароли
           <i data-icon="chevron-down"></i>
         </button>
         <div class="commands" id="passwordsBody" hidden>
           <div id="vault">
-            <div id="offerSwitch" class="row">
+            <form id="pinForm" hidden autocomplete="off">
+              <strong id="pinTitle"></strong>
+              <input
+                id="pin"
+                type="password"
+                inputmode="numeric"
+                minlength="6"
+                maxlength="12"
+                pattern="[0-9]{6,12}"
+                required
+                aria-label="PIN-код"
+                placeholder="PIN-код"
+                autocomplete="off"
+              />
+              <input
+                id="pinConfirm"
+                type="password"
+                inputmode="numeric"
+                maxlength="12"
+                aria-label="Повторите PIN-код"
+                placeholder="Повторите PIN-код"
+                autocomplete="off"
+              />
+              <button id="pinSubmit" type="submit" class="primary">Открыть</button>
+            </form>
+            <div id="offerSwitch" class="row" hidden>
               <label for="enablePasswords">Предлагать сохранение</label>
               <input id="enablePasswords" type="checkbox" role="switch" />
             </div>
             <p class="hint" id="passwordStatus" role="status"></p>
             <button id="savePassword" class="primary" hidden>Сохранить пароль</button>
             <div id="accounts"></div>
+            <button id="lockVault" class="action" hidden>Заблокировать</button>
           </div>
         </div>
-        <button id="updates" class="sectionToggle" aria-controls="updatesBody" aria-expanded="false">
+        <button
+          id="updates"
+          class="sectionToggle"
+          aria-controls="updatesBody"
+          aria-expanded="false"
+        >
           <i data-icon="rotate-ccw"></i>Обновления
           <span id="updateBadge"></span>
           <i data-icon="chevron-down"></i>
@@ -321,22 +334,18 @@
           <div class="version">
             <div class="row">
               <i id="updateSymbol"></i>
-              <div><strong id="version"></strong><small id="updateStatus" role="status"></small></div>
+              <div>
+                <strong id="version"></strong><small id="updateStatus" role="status"></small>
+              </div>
             </div>
             <div id="progressLine" hidden>
               <progress max="100" aria-label="Загрузка обновления"></progress><span></span>
             </div>
             <button id="update" class="action">Проверить</button>
           </div>
-          <div class="version releaseNotes">
-            <strong id="changesTitle"></strong>
-            <ul id="changes"></ul>
-
-          </div>
           <div class="version storage">
             <div class="row"><strong>Старые версии</strong><span id="oldSize"></span></div>
             <small id="oldStatus" role="status"></small>
-            <button id="rollback" class="action" disabled>Откатить версию</button>
             <button id="cleanVersions" class="action" disabled>Очистить старые версии</button>
           </div>
         </div>
@@ -365,7 +374,6 @@
     <script src="clock.js"></script>
     <script src="settings.js"></script>
     <script src="downloads.js"></script>
-    <script src="translate.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

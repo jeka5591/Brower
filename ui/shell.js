@@ -15,7 +15,6 @@ function updateEngine() {
 }
 updateEngine();
 $('#urlEngine').onclick = () => api.action('panel', 'engines');
-$('#translate').onclick = () => api.action('panel', 'translate');
 $('#showOffer').onclick = () => api.action('panel', 'passwords');
 $('#dismissOffer').onclick = () => api.action('dismissOffer');
 $('#engine').onclick = () => showEngines($('#engines').hidden);
@@ -58,17 +57,9 @@ const rows = new Map();
 api.onTabs((tabs) => {
   const active = tabs.find((t) => t.active);
   if (!active) return;
+  const home = $('main');
+  if (home.hidden !== !!active.url) home.hidden = !!active.url;
   if (document.activeElement !== $('#url') || activeTab !== active.id) $('#url').value = active.url;
-  const translating = active.translation?.busy;
-  const translate = $('#translate');
-  translate.classList.toggle('translating', !!translating);
-  translate.classList.toggle('translated', !!active.translation?.translated);
-  translate.ariaLabel = translating
-    ? 'Перевод страницы · ' + (active.translation.percent ?? 0) + '%'
-    : active.translation?.translated
-      ? 'Показать оригинал страницы'
-      : 'Перевести страницу';
-  translate.title = active.translation?.message || translate.ariaLabel;
   const star = $('#star');
   $('#httpWarning').hidden = !active.url?.startsWith('http:') || !!active.error;
   star.disabled = !active.url || !!active.error;
@@ -147,9 +138,9 @@ for (const dialog of document.querySelectorAll('dialog')) {
   });
 }
 let lastDownload = 0;
-api.onDownloads((list) => {
-  if (list[0]?.id > lastDownload) {
-    lastDownload = list[0].id;
+api.onDownloads((latest) => {
+  if (latest > lastDownload) {
+    lastDownload = latest;
     $('#downloads').classList.add('unread');
   }
 });
@@ -190,4 +181,3 @@ api.onUpdate((state) => {
     : label;
   notice.classList.toggle('ready', !!state.ready);
 });
-api.action('state');

@@ -48,3 +48,49 @@ test('does not store credentials with insecure or unavailable system storage', a
   }
   assert.equal(db.prepare('SELECT count(*) n FROM logins').get().n, 0);
 });
+
+test('PIN setup requires confirmation, a live panel and preserves existing logins', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const os = keychain();
+  const store = new PasswordStore(db, os, 'linux');
+  await store.save('https://example.test', 'user', 'existing');
+  const pin = '012345';
+  const setup = (code, confirm, active = true) =>
+    store.pin.authorize('setup', { pin: code, confirm }, () => active);
+  for (const invalid of ['12345', '1'.repeat(13), '12345a', '１２３４５６', null])
+    assert.match(await setup(invalid, invalid), /цифр/);
+  assert.match(await setup(pin, '999999'), /не совпадают/);
+  assert.ok(await setup(pin, pin, false));
+  assert.equal(store.pin.configured, false);
+  assert.equal(await setup(pin, pin), null);
+  assert.equal(store.pin.configured, true);
+  assert.ok(await setup('999999', '999999'));
+  const record = db.prepare('SELECT verifier FROM vault_pin').get();
+  assert.ok(!Buffer.from(record.verifier).includes(pin));
+  const reopened = new PasswordStore(db, os, 'linux');
+  assert.equal(await reopened.pin.authorize('unlock', { pin }, () => true), null);
+  assert.equal(await reopened.reveal(1), 'existing');
+  const locked = new PasswordStore(db, keychain(), 'linux');
+  await assert.rejects(locked.pin.authorize('unlock', { pin }, () => true));
+});
+test('PIN failures are serialized and the delay survives a restart', async (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const os = keychain();
+  const store = new PasswordStore(db, os, 'linux');
+  const pin = '987654321012';
+  assert.equal(await store.pin.authorize('setup', { pin, confirm: pin }, () => true), null);
+  const attempt = () => store.pin.authorize('unlock', { pin: '999999' }, () => true);
+  const pending = attempt();
+  assert.match(await attempt(), /идёт/);
+  assert.match(await pending, /Неверный/);
+  for (let i = 0; i < 3; i++) assert.match(await attempt(), /Неверный/);
+  assert.match(await attempt(), /30 с/);
+  const reopened = new PasswordStore(db, os, 'linux');
+  const unlock = () => reopened.pin.authorize('unlock', { pin }, () => true);
+  assert.match(await unlock(), /Повторите/);
+  db.exec('UPDATE vault_pin SET retry=0');
+  assert.equal(await unlock(), null);
+  assert.equal(db.prepare('SELECT failures FROM vault_pin').get().failures, 0);
+});

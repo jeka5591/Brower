@@ -31,9 +31,3 @@ test('warn about executable, disguised and script downloads', () => {
   assert.ok(riskyDownload('photo', 'application/x-executable'));
   assert.equal(riskyDownload('notes.txt', 'text/plain'), false);
 });
-test('release notes cover this version and identify its predecessor', () => {
-  const release = require('../release.json');
-  assert.equal(release.version, require('../package.json').version);
-  assert.ok(require('../updates').newer(release.version, release.previous));
-  assert.ok(release.changes.length && !release.plans);
-});

@@ -98,7 +98,7 @@ test('no download for a preview, older release or redirected asset URL', async (
   assert.equal(requests.length, 3);
 });
 
-test('cleanup retains rollback, active, launcher, newer versions and profile data', async (t) => {
+test('cleanup retains one previous version, active, launcher, newer versions and profile data', async (t) => {
   const { profile, asset } = fixture(t);
   const updater = new Updater(profile, '0.5.2');
   const folder = (version) => path.join(updater.root, version);
@@ -123,7 +123,6 @@ test('cleanup retains rollback, active, launcher, newer versions and profile dat
   const size = asset.digest.length + 6;
   const before = await updater.manageVersions(false, [launcher]);
   assert.equal(before.bytes, size * 2);
-  assert.deepEqual(before.previous, { version: '0.5.0', bytes: size });
   const result = await updater.manageVersions(true, [launcher]);
   assert.equal(result.removed, size * 2);
   assert.equal(result.bytes, 0);
@@ -151,41 +150,16 @@ test('cleanup does not follow a redirected updates directory', async (t) => {
   await assert.rejects(updater.manageVersions(true), /Unexpected updates path/);
 });
 
-test('rollback preserves the running files but prevents a bounce back from a legacy launcher', async (t) => {
-  const { profile, updater, asset } = fixture(t);
-  const result = await updater.download('0.4.0');
-  const current = new Updater(profile, '0.4.0');
-  const prev = path.join(current.root, '0.3.1');
-  fs.cpSync(path.join(current.root, '0.4.0'), prev, { recursive: true });
-  await assert.rejects(current.rollback('../other'), /Invalid rollback/);
-  const exe = await current.rollback('0.3.1');
-  assert.equal(exe, path.join(prev, target().executable));
-  assert.equal(fs.readFileSync(result.exe, 'utf8'), 'test bundle');
-  assert.equal(updater.ready(), null);
-  assert.equal(fs.readFileSync(path.join(current.root, '0.4.0', '.held'), 'utf8'), asset.digest);
-  await current.reactivate('0.4.0');
-  assert.deepEqual(updater.ready(), result);
-});
-
 test('changed release cannot be downloaded by a stale button', async (t) => {
   const { updater, requests } = fixture(t);
   await assert.rejects(updater.download('0.5.1'), /Release changed/);
   assert.equal(requests.length, 1);
 });
 
-test('fallback rollback downloads only the named stable release after confirmation', async (t) => {
-  const { profile, release, asset } = fixture(t);
-  const calls = [];
-  const updater = new Updater(profile, '0.6.0', async (url) => {
-    calls.push(url);
-    if (url === 'https://api.github.com/repos/jeka5591/Brower/releases/tags/v0.4.0')
-      return Response.json(release);
-    assert.equal(url, asset.browser_download_url);
-    return new Response(fs.readFileSync(path.join(profile, asset.name)));
-  });
-  await assert.rejects(updater.rollback('0.2.0', '0.4.0'), /Unknown rollback/);
-  assert.equal(calls.length, 0);
-  const exe = await updater.rollback('0.4.0', '0.4.0');
-  assert.equal(fs.readFileSync(exe, 'utf8'), 'test bundle');
-  assert.equal(calls.length, 2);
+test('installation only accepts a newer build', async (t) => {
+  const { updater, requests } = fixture(t);
+  for (const version of ['0.1.0', updater.version]) {
+    await assert.rejects(updater.install({ version }), /newer/);
+  }
+  assert.equal(requests.length, 0);
 });

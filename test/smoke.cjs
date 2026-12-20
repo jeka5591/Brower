@@ -59,6 +59,18 @@ async function run() {
     await press('#dismiss');
     await until(() => panel() !== layer);
   }
+  await until(() => js("document.querySelector('#tour').open"));
+  for (let i = 1; i <= 4; i++) {
+    assert.equal(await js("document.querySelector('#tourCount').textContent"), i + ' / 4');
+    await click('#tourNext');
+  }
+  assert.ok(await js("!document.querySelector('#tour').open"));
+  await open('settings');
+  await press('#tools');
+  await press('[data-tool=tour]');
+  await until(() => js("document.querySelector('#tour').open"));
+  await click('#tourSkip');
+  await until(() => children().length === 0);
   await click('#submit');
   assert.equal(
     await js("document.querySelector('#searchAlert:not([hidden])')?.textContent.trim()"),
@@ -255,135 +267,18 @@ async function run() {
   await press('#topEngines button');
   await until(() => panel() === site);
   await until(() => js("document.querySelector('#engine').ariaLabel.includes('Яндекс')"));
-  await open('translate');
-  await until(() => panelJs("document.querySelector('#sourceURL').textContent.startsWith('http')"));
-  assert.equal(await panelJs("$('#targetLang').options.length"), 12);
-  assert.ok(await panelJs("!$('#translationText') && !$('#translated')"));
-  await site.executeJavaScript(`
-    const extra = document.createElement('div');
-    extra.id = 'extra';
-    extra.innerHTML = '<p>  Hello world! </p>' +
-      Array.from({length: 100}, (_, i) => '<p>Today is a beautiful day in the city number ' + i + '</p>').join('');
-    document.body.append(extra);
-  `);
-  await press('#startTranslation');
-  await until(() => js("$('#translate').classList.contains('translating')"));
-  await open('downloads');
-  assert.equal(children().at(-1).getBounds().y, 94);
-  await open('translate');
-  await until(() => panelJs("$('#translationProgress progress').value > 0"));
-  assert.ok(await panelJs("!$('#translationProgress').hidden"));
-  assert.ok(
-    await site.executeJavaScript(`
-    document.querySelector('#extra p').textContent === '  ' + document.querySelector('p').textContent + ' ' &&
-    document.querySelector('p').textContent !== 'Hello world!' &&
-    document.querySelector('#extra p:last-child').textContent.startsWith('Today')
-  `),
-  );
-  await site.executeJavaScript("document.querySelector('#extra p').firstChild.data='Site changed'");
-  await press('#cancelTranslation');
-  await until(() => panelJs("$('#translationHint').textContent === 'Перевод отменён.'"));
-  assert.equal(
-    await site.executeJavaScript("document.querySelector('p').textContent"),
-    'Hello world!',
-  );
-  assert.equal(
-    await site.executeJavaScript("document.querySelector('#extra p').textContent"),
-    'Site changed',
-  );
-  await site.executeJavaScript(`
-    extra.remove();
-    const many = document.createElement('div');
-    many.innerHTML = '<p>What a beautiful day in this city!</p>'.repeat(2000)
-      + '<p id="last">Good morning!</p>';
-    document.body.append(many);
-    const host = document.createElement('section');
-    document.body.append(host);
-    host.attachShadow({mode:'open'}).innerHTML = '<p>Good morning!</p>';
-    const childFrame = document.createElement('iframe');
-    document.body.append(childFrame);
-    childFrame.contentDocument.body.innerHTML = '<b>Good morning!</b>';
-  `);
-  await press('#startTranslation');
-  await until(() => panel() === site);
-  assert.match(await site.executeJavaScript("document.querySelector('p').textContent"), /[А-Яа-я]/);
-  assert.equal(
-    await site.executeJavaScript("document.querySelector('textarea').value"),
-    'Never translate this',
-  );
-  assert.match(
-    await site.executeJavaScript("document.querySelector('#last').textContent"),
-    /[А-Яа-я]/,
-  );
-  assert.match(await site.executeJavaScript('host.shadowRoot.textContent'), /[А-Яа-я]/);
-  assert.match(
-    await site.executeJavaScript('childFrame.contentDocument.body.textContent'),
-    /[А-Яа-я]/,
-  );
-  await site.executeJavaScript("many.append(document.createTextNode('Welcome home!'))");
-  await until(() => site.executeJavaScript('/[А-Яа-я]/.test(many.lastChild.data)'));
-  await open('translate');
-  await until(() => panelJs("!document.querySelector('#restorePage').hidden"));
-  await press('#restorePage');
-  await until(() => panel() === site);
-  assert.equal(
-    await site.executeJavaScript("document.querySelector('p').textContent"),
-    'Hello world!',
-  );
-  assert.equal(await site.executeJavaScript('many.lastChild.data'), 'Welcome home!');
-  const engine = require('../translation').TranslationEngine.prototype;
-  const originalRun = engine.run;
-  let calls = 0;
-  engine.run = function (...args) {
-    calls++;
-    return originalRun.apply(this, args);
-  };
-  await open('translate');
-  await until(() => panelJs("!$('#startTranslation').disabled"));
-  await press('#startTranslation');
-  await until(() => panel() === site);
-  assert.equal(calls, 0);
-  engine.run = originalRun;
-  assert.match(await site.executeJavaScript('many.lastChild.data'), /[А-Яа-я]/);
-  await open('translate');
-  await until(() => panelJs("!$('#restorePage').hidden"));
-  await press('#restorePage');
-  await until(() => panel() === site);
-  assert.equal(
-    await site.executeJavaScript('childFrame.contentDocument.body.textContent'),
-    'Good morning!',
-  );
-  await site.executeJavaScript('many.remove(); host.remove(); childFrame.remove()');
-  await open('translate');
-  await until(() => panelJs("!$('#startTranslation').disabled"));
-  await press('#startTranslation');
-  await until(() => panel() === site);
-  await site.loadURL(url + 'two');
-  await until(() =>
-    site.executeJavaScript("/[А-Яа-я]/.test(document.querySelector('p').textContent)"),
-  );
-  await open('translate');
-  await until(() => panelJs("!$('#restorePage').hidden"));
-  await press('#restorePage');
-  await until(() => panel() === site);
-  await site.loadURL(url);
-  await site.executeJavaScript('window.scrollTo(0,500);window.testState=42');
+  assert.ok(await js("!$('#translate')"));
   await open('settings');
   await press('#updates');
-  assert.equal(
-    await panelJs("$('#changesTitle').textContent"),
-    'Что нового в ' + require('../release.json').version,
-  );
-  assert.ok(await panelJs("!$('#plans')"));
+  assert.ok(await panelJs("!$('#changesTitle') && !$('#rollback') && !$('#translator')"));
   await panelJs(
     "renderUpdate({version:'0.6.0',update:{available:true,version:'0.6.1',size:1048576,message:'Доступно'}})",
   );
   assert.match(await panelJs("$('#update').textContent"), /Скачать/);
-  await panelJs("renderStorage({bytes:1048576, previous:{version:'0.5.1', bytes:2097152}})");
+  await panelJs('renderStorage({bytes:1048576})');
   assert.ok(
     await panelJs("!$('#cleanVersions').disabled && $('#oldSize').textContent.includes('1 МБ')"),
   );
-  assert.ok(await panelJs("$('#oldStatus').textContent.includes('0.5.1')"));
   await panelJs('renderStorage({bytes:0,removed:1048576})');
   assert.ok(
     await panelJs(
@@ -407,12 +302,6 @@ async function run() {
   await until(() => Math.round(site.getZoomFactor() * 100) === 110);
   await press('[data-tool=zoomReset]');
   await until(() => Math.round(site.getZoomFactor() * 100) === 100);
-  await press('[data-tool=translate]');
-  await until(
-    () =>
-      panel()?.getURL().includes('panel=translate') &&
-      panelJs("!!document.querySelector('#panel')?.open"),
-  );
   await dismiss();
   const saved = path.join(app.getPath('userData'), 'page.mhtml');
   const originalDialog = dialog.showSaveDialog;
@@ -475,6 +364,11 @@ async function run() {
   async function openPrivate() {
     await click('#private');
     await until(() => js("!document.querySelector('#privateNotice').hidden"));
+    assert.ok(
+      await js(
+        "document.querySelector('#privateNotice').getBoundingClientRect().bottom > document.querySelector('#clock').getBoundingClientRect().top",
+      ),
+    );
     await js(
       "document.querySelector('#url').value=" +
         JSON.stringify(url + 'private') +
@@ -549,6 +443,7 @@ async function run() {
       await other("!document.querySelector('#privateNotice').hidden"),
       name === 'privateWindow',
     );
+    assert.ok(await other("!document.querySelector('#tour').open"));
     await other("document.querySelector('#new').click()");
     await until(() => other("document.querySelectorAll('.tab').length===2"));
     assert.equal(
@@ -599,17 +494,36 @@ async function run() {
   account.focus();
   account.insertText('demo-password');
   await until(() => js("!document.querySelector('#offer').hidden"));
+  async function enterPin(setup = false, pin = '012345') {
+    await until(() => panelJs("document.querySelector('#pinForm')?.hidden === false"));
+    assert.equal(await panelJs("document.querySelector('#pinConfirm').hidden"), !setup);
+    await panelJs(
+      "document.querySelector('#pin').value='" +
+        pin +
+        "';document.querySelector('#pinConfirm').value='" +
+        (setup ? pin : '') +
+        "';document.querySelector('#pinForm').requestSubmit()",
+    );
+  }
   await click('#showOffer');
-  await until(
-    () =>
-      panel()?.getURL().includes('panel=passwords') &&
-      panelJs("document.querySelector('#savePassword')?.hidden===false"),
-  );
+  await until(() => panel()?.getURL().includes('panel=passwords') && !panel().isLoading());
+  await enterPin(true);
+  await until(() => panelJs("!document.querySelector('#savePassword').hidden"));
   await press('#savePassword');
   await until(() => panel() === account);
   await account.executeJavaScript("document.querySelector('form').reset()");
   await open('settings');
   await press('#passwords');
+  await until(() => panelJs("!document.querySelector('#pinForm').hidden"));
+  for (const command of ['list', 'fill', 'reveal', 'remove']) {
+    const response = await panelJs("kivox.passwords('" + command + "',1)");
+    assert.ok(response.locked && !response.entries && !response.password);
+  }
+  await enterPin(false, '123456');
+  await until(() =>
+    panelJs("document.querySelector('#passwordStatus').textContent.includes('Неверный')"),
+  );
+  await enterPin();
   await until(() => panelJs("!!document.querySelector('#accounts .action')"));
   await press('#accounts .action');
   await until(() => panel() === account);
@@ -620,21 +534,43 @@ async function run() {
   );
   await open('settings');
   await press('#passwords');
-  await until(() => panelJs("!!document.querySelector('#accounts [data-icon]')"));
-  await press('#accounts [data-icon]');
+  await enterPin();
+  await until(() => panelJs("!!document.querySelector('#accounts [data-icon=eye]')"));
+  await press('#accounts [data-icon=eye]');
+  await until(() =>
+    panelJs("document.querySelector('#accounts code').textContent === 'demo-password'"),
+  );
+  firstWindow.emit('blur');
+  await until(() =>
+    panelJs(
+      "!document.querySelector('#accounts .entry') && !document.querySelector('#pinForm').hidden",
+    ),
+  );
+  assert.ok((await panelJs("kivox.passwords('reveal',1)")).locked);
+  await enterPin();
+  await until(() => panelJs("!document.querySelector('#lockVault').hidden"));
+  await press('#lockVault');
+  await until(() =>
+    panelJs(
+      "!document.querySelector('#accounts .entry') && !document.querySelector('#pinForm').hidden",
+    ),
+  );
+  await enterPin();
+  await until(() => panelJs("!!document.querySelector('#accounts [data-icon=trash-2]')"));
+  await press('#accounts [data-icon=trash-2]');
   assert.ok(
     await panelJs("document.querySelector('.deletePrompt').textContent.includes('Вы уверены?')"),
   );
   await press('.deletePrompt button:first-child');
   assert.ok(await panelJs("!!document.querySelector('#accounts .entry')"));
-  await press('#accounts [data-icon]');
+  await press('#accounts [data-icon=trash-2]');
   await press('.deletePrompt button:last-child');
   await until(() => panelJs("!document.querySelector('#accounts .entry')"));
   await dismiss();
   web.protocol.unhandle('https');
   server.close();
   console.log(
-    'PASS: windows, private tabs, tools, password prompts, clock, shortcuts, tabs, isolated navigation, settings, history, bookmarks, private sessions and downloads',
+    'PASS: tour, windows, private tabs, tools, PIN, password prompts, clock, shortcuts, tabs, isolated navigation, settings, history, bookmarks, private sessions and downloads',
   );
 }
 run()

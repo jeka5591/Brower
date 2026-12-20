@@ -1,7 +1,7 @@
 {
   "name": "kivox",
   "productName": "Kivox",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Kivox desktop browser",
   "author": "jeka5591",
   "private": true,
@@ -12,10 +12,7 @@
     "package": "node tools/package.cjs"
   },
   "devDependencies": {
-    "@browsermt/bergamot-translator": "0.4.9",
     "@electron/packager": "20.3.1",
-    "@langle/mt-en-ru": "2026.1125.0",
-    "@langle/mt-ru-en": "2026.1207.0",
     "electron": "45.8.2"
   }
 }

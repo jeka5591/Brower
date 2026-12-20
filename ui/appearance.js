@@ -9,6 +9,11 @@ function appearance() {
   }
   positionClock($('#clock'));
   const top = ((100 - prefs.clock.height) * prefs.clock.top) / 100;
+  const badge = $('#privateNotice');
+  const { width, left } = prefs.clock;
+  const center = ((100 - width) * left) / 100 + width / 2;
+  badge.style.left = 'clamp(165px, ' + center + '%, 100% - 165px)';
+  badge.style.top = 'max(6px, ' + top + '% - 29px)';
   $('#date').hidden = top < 48 && top + prefs.clock.height > 41;
   if (wasWall && wasWall !== prefs.wall && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     $('main').animate([{ opacity: 0.68 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
@@ -19,6 +24,7 @@ api.onAppearance((data) => {
   if (engine !== prefs.engine) updateEngine();
   savePrefs();
   appearance();
+  scheduleLens();
   scheduleClock();
 });
 api.action('appearance', prefs);
@@ -49,9 +55,15 @@ function lensMap(width, height) {
   $('#map').setAttribute('href', canvas.toDataURL());
 }
 let lensTimer;
-new ResizeObserver(([entry]) => {
-  const { inlineSize, blockSize } = entry.borderBoxSize[0];
+let lastLens = '';
+function scheduleLens() {
+  const { offsetWidth: inlineSize, offsetHeight: blockSize } = $('#search');
+  const key = inlineSize + 'x' + blockSize;
   clearTimeout(lensTimer);
-  if (inlineSize)
-    lensTimer = setTimeout(() => lensMap(Math.round(inlineSize), Math.round(blockSize)), 90);
-}).observe($('#search'));
+  if (inlineSize && prefs.glass === 'liquid' && key !== lastLens)
+    lensTimer = setTimeout(() => {
+      lensMap(inlineSize, blockSize);
+      lastLens = key;
+    }, 90);
+}
+new ResizeObserver(scheduleLens).observe($('#search'));
